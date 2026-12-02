@@ -85,7 +85,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 # Default share counts from bundled holdings (same Yahoo quote path for both).
-SHARES = {"TSLA": 710_172_677, "SPCX": 5_116_475_230}
+SHARES = {"TSLA": 1_123_324_786, "SPCX": 5_116_475_230}
 ET = ZoneInfo("America/New_York")
 
 def current_session(now):

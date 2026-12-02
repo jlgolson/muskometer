@@ -4,20 +4,22 @@ Muskometer tracks Musk's paper gains on **TSLA** and **SPCX** using SEC-reported
 
 ## Share counts
 
-Share counts come from Elon Musk's **SEC Form 4** filings. The app checks EDGAR once per day and reconstructs each ticker from verified baseline buckets plus later dated Form 4/4A observations, scanning back through both anchors. Defaults below are **sellable ownership** (what he owns and could theoretically sell), not the full 13d-3 voting package.
+Share counts come from Elon Musk's **SEC Form 4** filings. The app checks EDGAR once per day and reconstructs each ticker from verified baseline buckets plus later dated Form 4/4A observations, scanning back through both anchors. Defaults below are **Form 4 beneficial ownership he controls and reports** — direct common plus trust/indirect common (including restricted awards on the Form 4). This can differ from the Schedule 13G / DEF 14A beneficial table, and it is **not** limited to freely sellable shares.
 
 | Ticker | Default (until SEC sync) | How it's derived |
 |--------|--------------------------|------------------|
-| **TSLA** | 710,172,677 | Last direct (`D`) common-stock post-transaction amount from Form 4 `0001104659-26-075213` (period 2026-06-16) |
+| **TSLA** | 1,123,324,786 | Form 4 `0001104659-26-075213` (period 2026-06-16): last direct (`D`) common **710,172,677** + trust (`I` By Trust) **413,152,109** |
 | **SPCX** | 5,116,475,230 | Form 4 `0001628280-26-044069`: last-row-wins Class A+B tables **4,766,475,230** + vested option underlying **350,000,000** |
 
-**SPCX aggregation (sellable ownership)** — SpaceX filings split holdings across Class A, Class B, preferred series, trusts, and derivative tables. Muskometer:
+**TSLA aggregation** — Tesla Form 4 common stock he reports as beneficially owned: direct and trust/indirect buckets. Derivative rows (options) are ignored. Undated trust holding rows are treated as of the filing date. Direct restricted CEO awards in the Form 4 post-transaction amount are included. The Schedule 13G / DEF 14A table (**699,580,882**) excludes the 2025 CEO Performance Award and is **not** the app metric.
+
+**SPCX aggregation** — SpaceX filings split holdings across Class A, Class B, preferred series, trusts, and derivative tables. Muskometer:
 
 - Keeps Class A and Class B common 1:1 in separate buckets identified by normalized security class, direct/indirect ownership, and ownership nature. Option buckets also include exact strike and expiration identity.
 - Applies absolute post-transaction balances by effective date. Document order resolves same-day transactions within one ordinary filing; later filings do not erase unchanged buckets. Trusted anchor holding rows without transaction dates use the anchor filing date, not its earlier report period.
 - Converts leftover preferred series to Class A-equivalent (series A/B preferred × 50 per filing footnotes; IPO conversion already zeroed preferred on the June 17 filing).
 - **Adds** vested option underlying shares when `securityTitle` contains `"option"` (the live row is **350,000,000** Class B, Form 4 F8 / Form 3 F4: fully vested and exercisable, strike $8.3998, expire 2031-02-11).
-- **Does not** add unvested performance-based restricted Class B named only in remarks (SpaceX CEO Award **1,000,000,000** + AI CEO Award **302,072,285** ≈ **1.302B** total). Those can be voted but are not sellable until milestones and continued employment.
+- **Does not** add unvested performance-based restricted Class B named only in remarks (SpaceX CEO Award **1,000,000,000** + AI CEO Award **302,072,285** ≈ **1.302B** total). Those can be voted but are not included until milestones and continued employment.
 
 The 350M options are marked at the Class A last price (Class B converts 1:1). Unpaid strike (~$8.3998 × 350M ≈ **$2.94B**) is **ignored** — paper gain is `shares × Δprice` with the same path as common stock; strike is a constant and does not change the daily swing.
 
@@ -47,17 +49,17 @@ Muskometer tracks **two different share numbers** for each ticker:
 
 | Concept | What it measures | Source | Used for |
 |---------|------------------|--------|----------|
-| **Form 4 ownership** | Musk’s beneficial / Class A-equivalent holdings | SEC Form 4 XML (daily EDGAR walk) | Paper gain, portfolio worth, stock rows |
+| **Form 4 ownership** | Musk’s Form 4 holdings (TSLA: direct + trust common; SPCX: Class A-equivalent tables + vested options) | SEC Form 4 XML (daily EDGAR walk) | Paper gain, portfolio worth, stock rows |
 | **Issuer outstanding** | Company-wide shares outstanding (mcap base) | SEC companyfacts (`data.sec.gov` XBRL) with cover-derived bundled defaults | Merger market-cap parity card only |
 
 These paths are independent: Form 4 ownership never writes issuer outstanding, and companyfacts never overwrites Form 4 share counts. Outstanding sync is best-effort on the same ~24h SEC cadence; a companyfacts miss leaves prior or default outstanding in place and does not fail Form 4.
 
 | Ticker | Default outstanding | Derivation |
 |--------|---------------------|------------|
-| **TSLA** | 3,949,547,394 | `dei:EntityCommonStockSharesOutstanding`, end 2026-07-16 (10-Q / companyfacts) |
-| **SPCX** | 13,571,069,199 | July 28 10-Q cover Class A 7,696,293,669 + Class B 5,485,486,276 (accession `0001628280-26-052535`) **plus** Cursor merger Class A issued 389,289,254 (8-K `0001628280-26-056945`, item (i); filed 2026-08-14). New Class A = 8,085,582,923; A+B = **13,571,069,199**. Item (ii)/(iii) RSU/option lines are not included. |
+| **TSLA** | 3,952,757,946 | `dei:EntityCommonStockSharesOutstanding`, end 2026-10-15 (10-Q / companyfacts, accn `0001628280-26-066775`) |
+| **SPCX** | 13,581,063,709 | Q3 10-Q cover as of 2026-10-15 (accession `0001628280-26-066880`): Class A **8,246,541,218** + Class B **5,334,522,491**. Cover already includes the earlier Cursor Class A issuance. |
 
-The September 10, 2026 public-data check found no usable point-in-time SPCX companyfacts outstanding total for CIK `0001181412`; weighted-average shares are rejected, so prior or cover+Cursor defaults remain. Endpoint contents can change.
+companyfacts for SPCX CIK `0001181412` still has no usable single-entity DEI outstanding total; weighted-average shares are rejected, so prior or cover defaults remain. Endpoint contents can change.
 
 Repeated whole-entity companyfacts totals are deduplicated by the selected period/filing group, retaining accession and form metadata. Equal original/amendment values count once; conflicting values remain unresolved, and an ambiguous DEI result cannot fall back to an older GAAP total.
 

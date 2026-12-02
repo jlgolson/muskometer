@@ -27,7 +27,7 @@ Muskometer is a native macOS **menu bar utility** built with SwiftUI (`MenuBarEx
 | `Services/MarketHoursService.swift` | RTH-only sessions (9:30–16:00 ET), weekends, US market holidays + early closes |
 | `Utilities/MergerMarketCapParity.swift` | Pure implied-TSLA calculator for market-cap parity card |
 | `Utilities/IssuerSharesOutstanding.swift` | Bundled cover/companyfacts defaults for outstanding |
-| `Utilities/SPCXHoldings.swift` | Default SPCX ownership share count + legacy migration |
+| `Utilities/SPCXHoldings.swift` | Default SPCX/TSLA ownership share counts, anchors, + legacy migration |
 | `Utilities/AppSettings.swift` | Ownership, outstanding, refresh interval, parity card toggle, launch at login |
 | `Views/MergerParityCardView.swift` | Main-popover “If Tesla had SpaceX's market cap” card |
 
@@ -37,8 +37,8 @@ Muskometer is a native macOS **menu bar utility** built with SwiftUI (`MenuBarEx
 paperGain = shareCount × (currentPrice − previousClose)
 ```
 
-- **TSLA** — direct common-stock ownership reconstructed from a verified Form 4 anchor and later dated observations.
-- **SPCX** — sellable ownership reconstructed by security class, direct/indirect ownership, ownership nature, and option grant identity. Unchanged Class A/B, trust, preferred, and option buckets survive a partial-bucket filing; unvested performance RSUs in remarks are excluded (5,116,475,230 default).
+- **TSLA** — Form 4 common-stock ownership (direct + trust/indirect) reconstructed from a verified Form 4 anchor and later dated observations (1,123,324,786 default). Derivatives are ignored.
+- **SPCX** — ownership reconstructed by security class, direct/indirect ownership, ownership nature, and option grant identity. Unchanged Class A/B, trust, preferred, and option buckets survive a partial-bucket filing; unvested performance RSUs in remarks are excluded (5,116,475,230 default).
 - **Quotes** — TSLA and SPCX use identical Yahoo fetch, session, and price-selection logic. See [HOLDINGS.md](HOLDINGS.md).
 
 Combined gain is the sum across holdings. Menu bar display mode (dollars vs percent, combined vs split) is a view-layer concern over the same snapshot. The popover no longer shows comparison captions (the “today’s loss equals / today’s gain could…” block and its selector/history path were removed).

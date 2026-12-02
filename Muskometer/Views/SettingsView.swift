@@ -324,7 +324,7 @@ struct SettingsView: View {
 
     private var holdingsTab: some View {
         groupedCard {
-            Text("Form 4 common stock and vested options only; performance RSUs excluded until milestones.")
+            Text("Form 4 beneficial ownership he controls/reports (direct + trusts); SPCX also counts vested options. Performance RSUs excluded until milestones.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 

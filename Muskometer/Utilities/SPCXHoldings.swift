@@ -63,6 +63,27 @@ struct OwnershipAnchor {
         "TSLA": OwnershipAnchor(symbol: "TSLA", accession: "0001104659-26-075213", filed: "2026-06-17", observations: [
             OwnershipObservation(bucket: OwnershipBucket(security: "Common Stock", ownership: "D", nature: ""), quantity: 727704534, effectiveDate: "2026-06-16", rowKind: "nonDerivativeTransaction", rowOrder: 0),
             OwnershipObservation(bucket: OwnershipBucket(security: "Common Stock", ownership: "D", nature: ""), quantity: 710172677, effectiveDate: "2026-06-16", rowKind: "nonDerivativeTransaction", rowOrder: 1),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Common Stock", ownership: "I", nature: "By Trust"), quantity: 413152109, effectiveDate: nil, rowKind: "nonDerivativeHolding", rowOrder: 2),
         ]),
     ]
+}
+
+/// Default TSLA ownership (Form 4 direct + trust) and legacy fingerprint remigration.
+enum TSLAHoldings {
+    /// Form 4 `0001104659-26-075213`: last direct common + trust holding.
+    static let defaultShareCount: Int64 = 1_123_324_786
+
+    /// Prior 13G/proxy beneficial seed.
+    private static let legacy13GDefault: Int64 = 699_580_882
+    /// Prior Form 4 last-direct-only seed (excluded trust).
+    private static let legacyDirectOnlyDefault: Int64 = 710_172_677
+
+    static func migrateStoredShareCount(_ stored: Int64) -> Int64 {
+        switch stored {
+        case legacy13GDefault, legacyDirectOnlyDefault:
+            return defaultShareCount
+        default:
+            return stored
+        }
+    }
 }

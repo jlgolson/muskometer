@@ -340,6 +340,18 @@ final class SPCXHoldingsTests: XCTestCase {
         XCTAssertEqual(SPCXHoldings.defaultShareCount, sellableDefault)
     }
 
+    func testTSLADefaultIncludesTrustAndMigratesLegacyFingerprints() {
+        XCTAssertEqual(TSLAHoldings.defaultShareCount, 1_123_324_786)
+        XCTAssertEqual(TSLAHoldings.migrateStoredShareCount(699_580_882), 1_123_324_786)
+        XCTAssertEqual(TSLAHoldings.migrateStoredShareCount(710_172_677), 1_123_324_786)
+        XCTAssertEqual(TSLAHoldings.migrateStoredShareCount(1_123_324_786), 1_123_324_786)
+        XCTAssertEqual(TSLAHoldings.migrateStoredShareCount(123_456), 123_456)
+        XCTAssertEqual(
+            TrackedPersonProfile.musk.holdingSpecs.first { $0.symbol == "TSLA" }?.defaultShareCount,
+            TSLAHoldings.defaultShareCount
+        )
+    }
+
     func testMigratesLegacyScaledDefault() {
         XCTAssertEqual(SPCXHoldings.migrateStoredShareCount(60_685_475), sellableDefault)
     }
@@ -407,12 +419,12 @@ final class SPCXHoldingsTests: XCTestCase {
 
         let settings = AppSettings(defaults: defaults)
 
-        XCTAssertEqual(settings.shareCount(for: "TSLA"), 710_172_677)
-        XCTAssertEqual(defaults.string(forKey: "shareCount_TSLA"), String(710_172_677))
+        XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
+        XCTAssertEqual(defaults.string(forKey: "shareCount_TSLA"), String(1_123_324_786))
     }
 
-    func testAppSettingsLeavesCurrentTSLADefaultUntouched() {
-        let suiteName = "MuskometerTests-tsla-current-\(UUID().uuidString)"
+    func testAppSettingsRewritesLegacyDirectOnlyTSLAFingerprint() {
+        let suiteName = "MuskometerTests-tsla-direct-only-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -421,8 +433,22 @@ final class SPCXHoldingsTests: XCTestCase {
 
         let settings = AppSettings(defaults: defaults)
 
-        XCTAssertEqual(settings.shareCount(for: "TSLA"), 710_172_677)
-        XCTAssertEqual(defaults.string(forKey: "shareCount_TSLA"), String(710_172_677))
+        XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
+        XCTAssertEqual(defaults.string(forKey: "shareCount_TSLA"), String(1_123_324_786))
+    }
+
+    func testAppSettingsLeavesCurrentTSLADefaultUntouched() {
+        let suiteName = "MuskometerTests-tsla-current-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        defaults.set(String(1_123_324_786), forKey: "shareCount_TSLA")
+
+        let settings = AppSettings(defaults: defaults)
+
+        XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
+        XCTAssertEqual(defaults.string(forKey: "shareCount_TSLA"), String(1_123_324_786))
     }
 
     func testAppSettingsLeavesCustomTSLAShareCountUntouched() {
@@ -447,7 +473,7 @@ final class SPCXHoldingsTests: XCTestCase {
 
         let settings = AppSettings(defaults: defaults)
 
-        XCTAssertEqual(settings.shareCount(for: "TSLA"), 710_172_677)
+        XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
     }
 }
 
@@ -689,29 +715,34 @@ final class Form4OwnershipParserTests: XCTestCase {
         XCTAssertNil(result["SPCX"])
     }
 
-    func testPrefersDirectOwnershipOverHigherIndirectRows() {
+    func testSumsDirectAndIndirectCommonBuckets() {
         let xml = """
         <ownershipDocument>
             <issuer>
                 <issuerTradingSymbol>TSLA</issuerTradingSymbol>
             </issuer>
             <nonDerivativeTable>
-                <nonDerivativeTransaction>
+                <nonDerivativeHolding>
+                    <securityTitle><value>Common Stock</value></securityTitle>
                     <postTransactionAmounts>
                         <sharesOwnedFollowingTransaction>
-                            <value>1000000000</value>
+                            <value>413152109</value>
                         </sharesOwnedFollowingTransaction>
                     </postTransactionAmounts>
                     <ownershipNature>
                         <directOrIndirectOwnership>
                             <value>I</value>
                         </directOrIndirectOwnership>
+                        <natureOfOwnership>
+                            <value>By Trust</value>
+                        </natureOfOwnership>
                     </ownershipNature>
-                </nonDerivativeTransaction>
+                </nonDerivativeHolding>
                 <nonDerivativeHolding>
+                    <securityTitle><value>Common Stock</value></securityTitle>
                     <postTransactionAmounts>
                         <sharesOwnedFollowingTransaction>
-                            <value>699580882</value>
+                            <value>710172677</value>
                         </sharesOwnedFollowingTransaction>
                     </postTransactionAmounts>
                     <ownershipNature>
@@ -727,7 +758,7 @@ final class Form4OwnershipParserTests: XCTestCase {
         let parser = Form4OwnershipParser(data: Data(xml.utf8))
         let result = parser.parse()
 
-        XCTAssertEqual(result["TSLA"], 699_580_882)
+        XCTAssertEqual(result["TSLA"], 1_123_324_786)
     }
 
     func testSPCXUsesOwnershipAggregatorNotSingleRow() {
@@ -855,7 +886,7 @@ final class OwnershipReconciliationTests: XCTestCase {
     }
     func testVerifiedAnchorsRemainUnchangedDespiteFebruaryReportDate() async throws {
         let result = try await sync([])
-        XCTAssertEqual(result, ["SPCX": 5_116_475_230, "TSLA": 710_172_677])
+        XCTAssertEqual(result, ["SPCX": 5_116_475_230, "TSLA": 1_123_324_786])
     }
     func testClassAOnlySalePreservesClassBTrustsAndOptionsAndIsIdempotent() async throws {
         let updates = [Filing(xml(row("842091570")))]
@@ -871,7 +902,7 @@ final class OwnershipReconciliationTests: XCTestCase {
         let settings = AppSettings(defaults: defaults)
         let validXML = xml(row("842091570"))
         let successfulShares = try await sync([Filing(validXML)])
-        XCTAssertEqual(successfulShares, ["SPCX": 5_116_475_130, "TSLA": 710_172_677])
+        XCTAssertEqual(successfulShares, ["SPCX": 5_116_475_130, "TSLA": 1_123_324_786])
         let successfulAt = Date(timeIntervalSince1970: 1_700_000_000)
         let successfulSource = "Verified sale synchronization"
         XCTAssertTrue(settings.applyHoldingsSync(HoldingsSyncResult(
@@ -891,7 +922,7 @@ final class OwnershipReconciliationTests: XCTestCase {
                 sharesBySymbol: shares, syncedAt: attemptedAt, sourceDescription: "Unidentified issuer attempt"
             )), "The incomplete result must preserve the previously synchronized holding on every replay")
             XCTAssertEqual(settings.shareCount(for: "SPCX"), 5_116_475_130)
-            XCTAssertEqual(settings.shareCount(for: "TSLA"), 710_172_677)
+            XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
             XCTAssertEqual(settings.lastHoldingsSyncDate, successfulAt)
             XCTAssertEqual(settings.holdingsSyncSource, successfulSource)
             XCTAssertEqual(settings.lastHoldingsSyncAttemptAt, attemptedAt)
@@ -910,7 +941,7 @@ final class OwnershipReconciliationTests: XCTestCase {
     }
     func testValidUnrelatedIssuerDoesNotInvalidateAnchorCoverage() async throws {
         let result = try await sync([Filing(xml(row("842091570"), symbol: "OTHER"))])
-        XCTAssertEqual(result, ["SPCX": 5_116_475_230, "TSLA": 710_172_677])
+        XCTAssertEqual(result, ["SPCX": 5_116_475_230, "TSLA": 1_123_324_786])
     }
     private func documentWithTables(_ tables: String, symbol: String) -> String {
         "<ownershipDocument><documentType>4</documentType><issuer><issuerTradingSymbol>\(symbol)</issuerTradingSymbol></issuer>\(tables)</ownershipDocument>"
@@ -925,7 +956,7 @@ final class OwnershipReconciliationTests: XCTestCase {
             let spcxSale = Filing(xml(row("842091570")))
             let tslaSale = Filing(xml(row("700000000", title: "Common Stock", nature: ""), symbol: "TSLA"))
             let successfulShares = try await sync([spcxSale, tslaSale])
-            XCTAssertEqual(successfulShares, ["SPCX": 5_116_475_130, "TSLA": 700_000_000])
+            XCTAssertEqual(successfulShares, ["SPCX": 5_116_475_130, "TSLA": 1_113_152_109])
             let successfulAt = Date(timeIntervalSince1970: 1_700_000_000)
             let successfulSource = "Verified newer ownership balances"
             XCTAssertTrue(settings.applyHoldingsSync(HoldingsSyncResult(
@@ -944,7 +975,7 @@ final class OwnershipReconciliationTests: XCTestCase {
                     sharesBySymbol: shares, syncedAt: attemptedAt, sourceDescription: "Incomplete table attempt"
                 )), context)
                 XCTAssertEqual(settings.shareCount(for: "SPCX"), 5_116_475_130, context)
-                XCTAssertEqual(settings.shareCount(for: "TSLA"), 700_000_000, context)
+                XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_113_152_109, context)
                 XCTAssertEqual(settings.lastHoldingsSyncDate, successfulAt, context)
                 XCTAssertEqual(settings.holdingsSyncSource, successfulSource, context)
                 XCTAssertEqual(settings.lastHoldingsSyncAttemptAt, attemptedAt, context)
@@ -978,9 +1009,9 @@ final class OwnershipReconciliationTests: XCTestCase {
 
     func testValidSingleOwnershipTableStillAppliesBalance() async throws {
         let cases: [(symbol: String, table: String, rows: String, expected: [String: Int64])] = [
-            ("SPCX", "nonDerivativeTable", row("842091570"), ["SPCX": 5_116_475_130, "TSLA": 710_172_677]),
-            ("SPCX", "derivativeTable", optionRow("8.3998"), ["SPCX": 4_766_475_231, "TSLA": 710_172_677]),
-            ("TSLA", "nonDerivativeTable", row("700000000", title: "Common Stock", nature: ""), ["SPCX": 5_116_475_230, "TSLA": 700_000_000])
+            ("SPCX", "nonDerivativeTable", row("842091570"), ["SPCX": 5_116_475_130, "TSLA": 1_123_324_786]),
+            ("SPCX", "derivativeTable", optionRow("8.3998"), ["SPCX": 4_766_475_231, "TSLA": 1_123_324_786]),
+            ("TSLA", "nonDerivativeTable", row("700000000", title: "Common Stock", nature: ""), ["SPCX": 5_116_475_230, "TSLA": 1_113_152_109])
         ]
         for entry in cases {
             let other = entry.table == "nonDerivativeTable" ? "derivativeTable" : "nonDerivativeTable"
@@ -1002,18 +1033,30 @@ final class OwnershipReconciliationTests: XCTestCase {
         }
     }
 
-    func testIntentionallyUntrackedTSLARowsRemainComplete() async throws {
+    func testIntentionallyUntrackedTSLADerivativeRowsRemainComplete() async throws {
         let option = row("10", title: "Stock Option (Right to Buy)", nature: "", kind: "derivativeTransaction",
                          extra: "<conversionOrExercisePrice><value>100</value></conversionOrExercisePrice><expirationDate><value>2031-02-11</value></expirationDate>")
-        let indirect = row("20", title: "Common Stock", nature: "By Trust")
-        for tables in ["<derivativeTable>\(option)</derivativeTable>", "<nonDerivativeTable>\(indirect)</nonDerivativeTable>"] {
-            let documentXML = documentWithTables(tables, symbol: "TSLA")
-            let document = try XCTUnwrap(Form4OwnershipParser(data: Data(documentXML.utf8)).observations())
-            XCTAssertTrue(document.observations.isEmpty, "Valid rows may be irrelevant to the tracked metric")
-            XCTAssertFalse(document.hasUnresolvedRelevantRows)
-            let shares = try await sync([Filing(documentXML)])
-            XCTAssertEqual(shares, ["SPCX": 5_116_475_230, "TSLA": 710_172_677])
-        }
+        let documentXML = documentWithTables("<derivativeTable>\(option)</derivativeTable>", symbol: "TSLA")
+        let document = try XCTUnwrap(Form4OwnershipParser(data: Data(documentXML.utf8)).observations())
+        XCTAssertTrue(document.observations.isEmpty, "TSLA derivative rows are intentionally ignored")
+        XCTAssertFalse(document.hasUnresolvedRelevantRows)
+        let shares = try await sync([Filing(documentXML)])
+        XCTAssertEqual(shares, ["SPCX": 5_116_475_230, "TSLA": 1_123_324_786])
+    }
+
+    func testTSLATrustBucketUpdatePreservesDirect() async throws {
+        let trust = row("400000000", title: "Common Stock", nature: "By Trust")
+        let result = try await sync([Filing(xml(trust, symbol: "TSLA"))])
+        // Direct last-row 710_172_677 + updated trust 400_000_000
+        XCTAssertEqual(result, ["TSLA": 1_110_172_677, "SPCX": 5_116_475_230])
+    }
+
+    func testTSLAFilingWithUndatedTrustHoldingStillAppliesDirectUpdate() async throws {
+        // Mirror the live Form 4 shape: dated direct transaction + undated trust holding.
+        let direct = row("700000000", title: "Common Stock", nature: "")
+        let trust = row("413152109", title: "Common Stock", nature: "By Trust", date: nil, kind: "nonDerivativeHolding")
+        let result = try await sync([Filing(xml(direct + trust, symbol: "TSLA"))])
+        XCTAssertEqual(result, ["TSLA": 1_113_152_109, "SPCX": 5_116_475_230])
     }
 
     func testLateHistoricalAmendmentCannotReplaceNewerBalance() async throws {
@@ -1039,9 +1082,10 @@ final class OwnershipReconciliationTests: XCTestCase {
         let result = try await sync([Filing(xml(row("1", date: "2026-03-01")))])
         XCTAssertEqual(result["SPCX"], 5_116_475_230)
     }
-    func testNewDirectTSLAOrdinaryBalancePreservesSPCX() async throws {
+    func testNewDirectTSLAOrdinaryBalancePreservesSPCXAndTrust() async throws {
         let result = try await sync([Filing(xml(row("700000000", title: "Common Stock", nature: ""), symbol: "TSLA"))])
-        XCTAssertEqual(result, ["TSLA": 700_000_000, "SPCX": 5_116_475_230])
+        // Updated direct 700M + anchor trust 413_152_109
+        XCTAssertEqual(result, ["TSLA": 1_113_152_109, "SPCX": 5_116_475_230])
     }
     func testOptionGrantIdentityMustMatchStrikeAndExpiry() async throws {
         let changedOption = row("1", title: "Option to Buy (Class B Common Stock)", nature: "", kind: "derivativeTransaction", extra: "<conversionOrExercisePrice><value>9</value></conversionOrExercisePrice><expirationDate><value>2031-02-11</value></expirationDate>")
@@ -1052,13 +1096,13 @@ final class OwnershipReconciliationTests: XCTestCase {
         let strike = "8.399800000000000000000000000000000000000000000000001"
         let result = try await sync([Filing(xml(optionRow(strike)))])
         XCTAssertNil(result["SPCX"], "A distinct precise strike must not replace the 350,000,000-option anchor bucket")
-        XCTAssertEqual(result["TSLA"], 710_172_677)
+        XCTAssertEqual(result["TSLA"], 1_123_324_786)
     }
 
     func testEquivalentOptionStrikeSpellingsReplaceAnchorBucket() async throws {
         for strike in ["8.3998", "0008.399800", "8.399800000000000000000000000000000000000000000000000"] {
             let result = try await sync([Filing(xml(optionRow(strike)))])
-            XCTAssertEqual(result, ["SPCX": 4_766_475_231, "TSLA": 710_172_677], strike)
+            XCTAssertEqual(result, ["SPCX": 4_766_475_231, "TSLA": 1_123_324_786], strike)
         }
     }
 
@@ -1110,7 +1154,7 @@ final class OwnershipReconciliationTests: XCTestCase {
     func testUnknownAmendmentTargetIsRefused() async throws {
         let result = try await sync([Filing(xml(row("842091570"), original: "2026-06-26"), form: "4/A")])
         XCTAssertNil(result["SPCX"])
-        XCTAssertEqual(result["TSLA"], 710_172_677)
+        XCTAssertEqual(result["TSLA"], 1_123_324_786)
     }
     func testConflictingSameDayFilingsAreRefused() async throws {
         let result = try await sync([Filing(xml(row("1"))), Filing(xml(row("2")))])
@@ -1139,7 +1183,7 @@ final class OwnershipReconciliationTests: XCTestCase {
     func testAggregateOverflowWithValidInt64BalanceIsRefused() async throws {
         let result = try await sync([Filing(xml(row(String(Int64.max))))])
         XCTAssertNil(result["SPCX"])
-        XCTAssertEqual(result["TSLA"], 710_172_677)
+        XCTAssertEqual(result["TSLA"], 1_123_324_786)
     }
 
     func testRecognizedZeroDisposalSurvivesParser() {
@@ -1173,11 +1217,17 @@ final class OwnershipReconciliationTests: XCTestCase {
             XCTAssertEqual(parsed.observations, OwnershipAnchor.all[symbol]?.observations)
         }
         let spcx = try XCTUnwrap(OwnershipAnchor.all["SPCX"])
-        var balances: [OwnershipBucket: Int64] = [:]
-        for observation in spcx.observations { balances[observation.bucket] = observation.quantity }
-        XCTAssertEqual(balances.count, 13)
-        XCTAssertEqual(balances.values.filter { $0 == 0 }.count, 7)
-        XCTAssertEqual(OwnershipNumber.total(balances), 5_116_475_230)
+        var spcxBalances: [OwnershipBucket: Int64] = [:]
+        for observation in spcx.observations { spcxBalances[observation.bucket] = observation.quantity }
+        XCTAssertEqual(spcxBalances.count, 13)
+        XCTAssertEqual(spcxBalances.values.filter { $0 == 0 }.count, 7)
+        XCTAssertEqual(OwnershipNumber.total(spcxBalances), 5_116_475_230)
+
+        let tsla = try XCTUnwrap(OwnershipAnchor.all["TSLA"])
+        var tslaBalances: [OwnershipBucket: Int64] = [:]
+        for observation in tsla.observations { tslaBalances[observation.bucket] = observation.quantity }
+        XCTAssertEqual(tslaBalances.count, 2) // last direct + trust (same-day D rows collapse by last-row-wins)
+        XCTAssertEqual(OwnershipNumber.total(tslaBalances), 1_123_324_786)
     }
 
     func testInvalidNumbersAreUnresolvedInsteadOfZero() {
@@ -1315,7 +1365,7 @@ final class OwnershipArchiveBudgetTests: XCTestCase {
         let bodies = filingBodies(spcx, xml: try anchorXML("spcx")).merging(filingBodies(tsla, xml: try anchorXML("tsla"))) { first, _ in first }
         let fixture = try Fixture(names: [name(0), name(1)], pages: pages, recent: empty, extra: bodies)
         let result = try await fixture.service.syncHoldings()
-        XCTAssertEqual(result.sharesBySymbol, ["SPCX": 5_116_475_230, "TSLA": 710_172_677])
+        XCTAssertEqual(result.sharesBySymbol, ["SPCX": 5_116_475_230, "TSLA": 1_123_324_786])
         XCTAssertEqual(fixture.requests.count, 7)
     }
     func testAnchorBeyondPageBudgetDoesNotClaimCompleteCoverage() async throws {
@@ -1327,7 +1377,7 @@ final class OwnershipArchiveBudgetTests: XCTestCase {
         let bodies = filingBodies(spcx, xml: try anchorXML("spcx")).merging(filingBodies(tsla, xml: try anchorXML("tsla"))) { first, _ in first }
         let fixture = try Fixture(names: names, pages: pages, recent: entries([tsla]), extra: bodies)
         let result = try await fixture.service.syncHoldings()
-        XCTAssertEqual(result.sharesBySymbol, ["TSLA": 710_172_677])
+        XCTAssertEqual(result.sharesBySymbol, ["TSLA": 1_123_324_786])
         XCTAssertEqual(fixture.requests.count, 13)
     }
     func testMalformedArchiveStopsWithoutFurtherRequests() async throws {

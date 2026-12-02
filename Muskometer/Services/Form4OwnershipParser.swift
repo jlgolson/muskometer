@@ -125,8 +125,8 @@ struct Form4OwnershipParser {
                 }
                 hasOwnershipRows = true
                 let direction = row.child("ownershipNature")?.child("directOrIndirectOwnership")?.value?.uppercased()
-                // TSLA's established metric is directly owned common stock only.
-                if symbol == "TSLA", tableName == "derivativeTable" || direction == "I" { continue }
+                // TSLA counts Form 4 common stock (direct + trust/indirect). Skip derivatives only.
+                if symbol == "TSLA", tableName == "derivativeTable" { continue }
                 let title = OwnershipBucket.normalized(row.child("securityTitle")?.value ?? (strict ? "" : "Common Stock"))
                 let nature = row.child("ownershipNature")?.child("natureOfOwnership")?.value ?? ""
                 let recognized = symbol == "TSLA" ? title == "common stock" : [
@@ -160,7 +160,7 @@ struct Form4OwnershipParser {
                 result.append(OwnershipObservation(bucket: bucket, quantity: quantity, effectiveDate: date, rowKind: row.name, rowOrder: order))
             }
         }
-        // Empty tables do not prove unchanged ownership. Count rows before intentionally ignoring TSLA positions.
+        // Empty tables do not prove unchanged ownership. Count rows before intentionally ignoring TSLA derivatives.
         return OwnershipDocument(symbol: symbol, documentType: root.child("documentType")?.textValue,
                                  originalSubmissionDate: original, observations: result, hasUnresolvedRelevantRows: unresolved || !hasOwnershipRows)
     }

@@ -418,9 +418,8 @@ final class AppSettings {
                         }
                         counts[spec.symbol] = migrated
                     } else if spec.symbol == "TSLA" {
-                        // Old bundled TSLA default → current Form 4 last direct common.
-                        let legacyTSLADefault: Int64 = 699_580_882
-                        let migrated = value == legacyTSLADefault ? spec.defaultShareCount : value
+                        // Prior 13G / direct-only fingerprints → Form 4 direct + trust.
+                        let migrated = TSLAHoldings.migrateStoredShareCount(value)
                         if migrated != value {
                             defaults.set(String(migrated), forKey: key)
                         }

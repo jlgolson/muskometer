@@ -3,16 +3,19 @@ import Foundation
 /// Bundled point-in-time issuer shares outstanding for market-cap parity
 /// (company totals — not Musk Form 4 ownership).
 enum IssuerSharesOutstanding {
-    /// dei:EntityCommonStockSharesOutstanding, end 2026-07-16 (TSLA 10-Q / companyfacts).
-    static let defaultTSLA: Int64 = 3_949_547_394
+    /// dei:EntityCommonStockSharesOutstanding, end 2026-10-15 (TSLA 10-Q / companyfacts).
+    static let defaultTSLA: Int64 = 3_952_757_946
 
-    /// 10-Q cover A+B (2026-07-28, accession 0001628280-26-052535) plus Cursor 8-K
-    /// `0001628280-26-056945` item (i) Class A 389_289_254.
-    /// Class A 8_085_582_923 + Class B 5_485_486_276. Does not add item (ii) 1_752_426.
-    static let defaultSPCX: Int64 = 13_181_779_945 + 389_289_254
+    /// Q3 10-Q cover Class A + Class B as of 2026-10-15 (accession 0001628280-26-066880).
+    /// Class A 8_246_541_218 + Class B 5_334_522_491. Cover already includes post-Cursor issuance.
+    static let defaultSPCX: Int64 = 13_581_063_709
 
+    /// Prior Q2 DEI outstanding.
+    private static let legacyTSLAQ2Default: Int64 = 3_949_547_394
     /// Prior bundled A+B cover (pre-Cursor issuance).
     private static let legacySPCXCoverDefault: Int64 = 13_181_779_945
+    /// Prior Q2 cover + Cursor 8-K Class A addend.
+    private static let legacySPCXCoverPlusCursorDefault: Int64 = 13_571_069_199
 
     static func defaultOutstanding(for symbol: String) -> Int64? {
         switch symbol.uppercased() {
@@ -25,8 +28,8 @@ enum IssuerSharesOutstanding {
     /// Human-readable “as of” for bundled defaults (matches comments above).
     static func defaultAsOfLabel(for symbol: String) -> String? {
         switch symbol.uppercased() {
-        case "TSLA": return "2026-07-16"
-        case "SPCX": return "2026-07-28 + Cursor 8-K"
+        case "TSLA": return "2026-10-15"
+        case "SPCX": return "2026-10-15"
         default: return nil
         }
     }
@@ -49,10 +52,14 @@ enum IssuerSharesOutstanding {
 
     /// Remigrates exact prior bundled fingerprints; other stored values pass through.
     static func migrateStoredOutstanding(_ stored: Int64, symbol: String) -> Int64 {
-        if symbol.uppercased() == "SPCX", stored == legacySPCXCoverDefault {
+        switch symbol.uppercased() {
+        case "TSLA" where stored == legacyTSLAQ2Default:
+            return defaultTSLA
+        case "SPCX" where stored == legacySPCXCoverDefault || stored == legacySPCXCoverPlusCursorDefault:
             return defaultSPCX
+        default:
+            return stored
         }
-        return stored
     }
 }
 

@@ -829,7 +829,7 @@ private enum VisualChartFixture {
 private struct InterfaceProbeStock: StockPriceServiceProtocol {
     func fetchQuotes(for symbols: [String]) async throws -> [StockQuote] {
         // Controlled quote changes sum to the latest observed gain, without adding a chart sample.
-        let tslaGain = (366.32 - 367.83) * 710_172_677
+        let tslaGain = (366.32 - 367.83) * 1_123_324_786
         let spcxChange = (VisualChartFixture.gains.last! - tslaGain) / 5_116_475_230
         return symbols.map { StockQuote(symbol: $0, displayName: $0,
             currentPrice: $0 == "TSLA" ? 366.32 : 150.90,

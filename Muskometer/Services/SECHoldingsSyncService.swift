@@ -221,8 +221,18 @@ private enum OwnershipReconstruction {
         for filing in filings {
             guard !filing.document.hasUnresolvedRelevantRows else { return nil }
             for observation in filing.document.observations {
-                guard knownBuckets.contains(observation.bucket), let date = observation.effectiveDate,
-                      date <= filing.metadata.filed else { return nil }
+                guard knownBuckets.contains(observation.bucket) else { return nil }
+                // Holding rows often omit transactionDate; treat them as of the filing date
+                // (same convention as undated anchor holdings → anchor.filed).
+                let date: String?
+                if let effective = observation.effectiveDate {
+                    date = effective
+                } else if observation.rowKind.hasSuffix("Holding") {
+                    date = filing.metadata.filed
+                } else {
+                    date = nil
+                }
+                guard let date, date <= filing.metadata.filed else { return nil }
                 if filing.metadata.form == "4" {
                     events.append(Event(observation: observation, accession: filing.metadata.accession,
                                         filed: filing.metadata.filed, date: date, quantity: observation.quantity))

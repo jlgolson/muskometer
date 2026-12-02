@@ -42,7 +42,7 @@ struct TrackedPersonProfile: Identifiable, Sendable, Equatable {
                 id: "tsla",
                 symbol: "TSLA",
                 displayName: "Tesla",
-                defaultShareCount: 710_172_677,
+                defaultShareCount: TSLAHoldings.defaultShareCount,
                 parseStrategy: .directBeneficial,
                 issuerCIKPadded: "0001318605"
             ),

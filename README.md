@@ -1,7 +1,5 @@
 # Muskometer
 
-![CI](https://github.com/jlgolson/muskometer/actions/workflows/ci.yml/badge.svg)
-
 **What's Elon up to today?**
 
 A lightweight native macOS menu bar app that tracks Elon Musk's daily **paper gains** on TSLA and SPCX using live Yahoo Finance quotes.

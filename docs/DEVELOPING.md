@@ -32,7 +32,7 @@ The app appears in your menu bar immediately. No Dock icon — that's intentiona
 
 ## Verify script
 
-Before opening a PR, run the full check suite:
+Run the full check suite **locally** before opening or merging a PR (not on GitHub Actions — hosted macOS runners are too expensive for full `xcodebuild`):
 
 ```bash
 scripts/verify.sh
@@ -40,18 +40,16 @@ scripts/verify.sh
 
 This runs:
 
-1. **Swift typecheck** — all `Muskometer/**/*.swift` files
+1. **Debug build / typecheck** — `xcodebuild` (needed for Sparkle SPM)
 2. **Unit tests** — `xcodebuild test` on macOS
 3. **Release build** — sanity compile
 4. **Entitlements check** — **fails** if the built `.app` is missing sandbox or `network.client`
 5. **Live Yahoo API** — public endpoint + bundled-count paper-gain math (local default)
 6. **Marketing HTML** — rejects removed product surfaces
 
-### Skipping live Yahoo (CI)
+### Skipping live Yahoo
 
-Live Yahoo is on by default for local `scripts/verify.sh` so you catch integration regressions. GitHub Actions sets `MUSKOMETER_SKIP_LIVE_YAHOO=1` so CI is not flaky when Yahoo is down or rate-limits.
-
-To skip locally:
+Live Yahoo is on by default so you catch integration regressions. To skip:
 
 ```bash
 MUSKOMETER_SKIP_LIVE_YAHOO=1 scripts/verify.sh
@@ -95,7 +93,7 @@ muskometer/
 │   └── Resources/        # Assets, Info.plist, entitlements
 ├── MuskometerTests/
 ├── scripts/
-│   ├── verify.sh         # CI-style checks
+│   ├── verify.sh         # Local typecheck / tests / Release / entitlements
 │   ├── package-dmg.sh    # Unsigned DMG + zip (contributor fallback)
 │   └── release.sh        # Signed + notarized DMG/zip + Sparkle appcast (public ship path)
 ├── Config/               # Optional local signing overrides (gitignored)

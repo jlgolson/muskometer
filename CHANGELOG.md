@@ -11,7 +11,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 - **Developer ID + notarization release path** — `scripts/release.sh` auto-detects Team ID from the Developer ID cert, packages DMG/zip, notarizes with `notarytool` when credentials are present, and writes a Sparkle `appcast.xml`.
 - **Sparkle in-app updates** — Sparkle 2.10 via SPM; Settings / app menu “Check for Updates”; appcast published to Pages as `docs/appcast.xml` → `https://muskometer.org/appcast.xml` after merge to `main`.
 - **Local-only verify** — drop GitHub Actions `macos` CI that ran full `scripts/verify.sh` (too expensive); maintainers run verify on a Mac before merge/tag.
-- **Popover layout** — restore market-cap parity card after TSLA/SPCX (revert `bfda1d2` order); size main panel to content to avoid needless scroll.
+- **Popover layout** — restore market-cap parity card after TSLA/SPCX (revert `bfda1d2` order); give MenuBarExtra an explicit capped height so ScrollView content does not collapse to empty.
 - **Settings** — replace truncating segmented tabs + glass cards with a system grouped `Form` (HIG / appearance-friendly).
 
 ## [0.1.7] - 2026-12-02

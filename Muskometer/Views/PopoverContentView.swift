@@ -13,6 +13,17 @@ struct PopoverContentView: View {
         min(900, availableHeight ?? max(1, (NSScreen.main?.visibleFrame.height ?? 932) - 32))
     }
 
+    /// MenuBarExtra + ScrollView needs an explicit height. `height: nil` collapses the
+    /// scroll document to 0 (header/footer only). Production caps below full-screen so
+    /// short content does not stretch into a huge empty scroller; tests pass
+    /// `availableHeight` and keep that exact budget.
+    private var mainPanelHeight: CGFloat {
+        if availableHeight != nil {
+            return panelHeight
+        }
+        return min(640, panelHeight)
+    }
+
     var body: some View {
         Group {
             if showingSettings {
@@ -24,12 +35,9 @@ struct PopoverContentView: View {
         .padding(16)
         .frame(
             width: showingSettings ? 592 : 360,
-            // Main panel sizes to content (pre-8567801); cap at panelHeight so short
-            // layouts do not force a full-screen empty ScrollView.
-            height: showingSettings ? min(650, panelHeight) : nil,
+            height: showingSettings ? min(650, panelHeight) : mainPanelHeight,
             alignment: .topLeading
         )
-        .frame(maxHeight: panelHeight)
         .onAppear {
             PopoverVisibility.isVisible = true
             showingSettings = false
@@ -48,8 +56,6 @@ struct PopoverContentView: View {
     private var mainPanel: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
-            // Unconstrained ScrollView sizes to its content (no scrollbar). When the
-            // outer frame hits maxHeight (panelHeight), the ScrollView compresses and scrolls.
             ScrollView(.vertical) {
                 content
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -4,14 +4,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-echo "=== 1. Swift typecheck ==="
-SDK=$(xcrun --show-sdk-path)
-swiftc -typecheck \
-  -target arm64-apple-macos26.0 \
-  -sdk "$SDK" \
-  -module-name Muskometer \
-  -parse-as-library \
-  $(find Muskometer -name "*.swift" | sort)
+echo "=== 1. Swift typecheck (xcodebuild) ==="
+# Raw `swiftc -typecheck` cannot resolve SwiftPM deps (Sparkle). Use xcodebuild so
+# package resolution and the app target compile together.
+TYPECHECK_DERIVED="$ROOT/build/verify-typecheck-$$"
+mkdir -p "$ROOT/build"
+xcodebuild build \
+  -scheme Muskometer \
+  -configuration Debug \
+  -derivedDataPath "$TYPECHECK_DERIVED" \
+  -destination 'platform=macOS' \
+  CODE_SIGNING_ALLOWED=NO \
+  -quiet
 echo "PASS: typecheck"
 
 echo ""

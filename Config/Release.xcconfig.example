@@ -1,9 +1,15 @@
 // Copy to Config/Release.xcconfig (gitignored) for local signed Release builds.
 // release.sh also reads DEVELOPMENT_TEAM from Config/Release.xcconfig when APPLE_TEAM_ID is unset.
+// If DEVELOPMENT_TEAM is omitted, release.sh auto-detects it from your Developer ID certificate.
 //
 // Find Team ID: https://developer.apple.com/account → Membership details
+// This machine’s Developer ID cert uses team Y3CW6K792Q (Jordan Golson).
 
-DEVELOPMENT_TEAM = YOUR_TEAM_ID_HERE
+DEVELOPMENT_TEAM = Y3CW6K792Q
+
+// Optional: notarytool Keychain profile name (release.sh also auto-detects
+// working profiles such as APDesk on this Mac when unset).
+// NOTARY_PROFILE = APDesk
 
 // Optional overrides (release.sh sets these by default):
 // CODE_SIGN_IDENTITY = Developer ID Application

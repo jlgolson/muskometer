@@ -10,7 +10,7 @@ Preferences are stored in **UserDefaults** under the app bundle ID (`org.muskome
 - Issuer shares outstanding for market-cap parity (company totals, separate from ownership)
 - Menu bar display mode, trend icon preference, and market-cap parity card toggle
 - Share format (copy image card vs text summary)
-- Update-notify flag for available GitHub releases
+- Automatic update-check preference (Sparkle; GitHub notify remains a non-Sparkle fallback in tests)
 - Auto-refresh interval
 - Launch-at-login setting
 - Last SEC holdings sync timestamp
@@ -28,7 +28,8 @@ The app makes **outbound HTTPS** requests only:
 |-------------|---------|
 | Yahoo Finance (`query1.finance.yahoo.com`) | Live TSLA and SPCX quotes |
 | SEC EDGAR (`data.sec.gov`, `www.sec.gov`) | Public Form 4 filings (ownership) and companyfacts (issuer outstanding) |
-| GitHub Releases API (`api.github.com`) | Optional update checks when notify-of-updates is enabled |
+| Sparkle appcast (`muskometer.org`) | Optional in-app update checks when enabled (after the feed is published on Pages) |
+| GitHub Releases / release assets (`github.com`, `release-assets.githubusercontent.com`) | Optional Sparkle download enclosures; legacy GitHub Releases API notify path when Sparkle is not active |
 
 These services receive standard request metadata (IP address, TLS handshake, etc.) as any HTTPS client would. Muskometer does **not** send your name, email, Apple ID, or other personal identifiers.
 
@@ -41,7 +42,7 @@ These services receive standard request metadata (IP address, TLS handshake, etc
 
 ## App Sandbox
 
-When codesigned with entitlements (Xcode builds and optional Developer ID releases), Muskometer runs with **App Sandbox** enabled; entitlements are limited to sandboxing and outbound network client access. Public unsigned DMGs from `package-dmg.sh` do **not** embed those entitlements. See [SECURITY.md](../SECURITY.md) for the full policy.
+When codesigned with entitlements (Xcode builds and notarized Developer ID releases), Muskometer runs with **App Sandbox** enabled; entitlements are limited to sandboxing, outbound network client access, and Sparkle installer XPC lookup. The unsigned `package-dmg.sh` fallback does **not** embed those entitlements. See [SECURITY.md](../SECURITY.md) for the full policy.
 
 ## Children
 
@@ -49,7 +50,7 @@ Muskometer is not directed at children and does not knowingly collect personal i
 
 ## Changes
 
-If this policy changes materially, it will be updated in this repository. The current public release is **0.1.5**.
+If this policy changes materially, it will be updated in this repository. The current public release is **0.1.7**.
 
 ## Contact
 

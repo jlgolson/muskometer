@@ -22,14 +22,15 @@ Muskometer is a read-only menu bar utility. It does not handle payments, account
 
 - `com.apple.security.app-sandbox`
 - `com.apple.security.network.client` (outbound HTTPS only)
+- `com.apple.security.temporary-exception.mach-lookup.global-name` for Sparkle’s installer XPC (`*-spks` / `*-spki`)
 
 Defined in `Muskometer/Muskometer.entitlements`.
 
-### Unsigned open-source DMG (current public path)
+### Public GitHub Releases
 
-Public artifacts from `scripts/package-dmg.sh` are built with `CODE_SIGNING_ALLOWED=NO` so no Apple Developer Program membership is required. That path does **not** embed the entitlements file: the shipped `.app` is **not App Sandboxed**.
+Shipped DMGs from `scripts/release.sh` are **Developer ID–signed and notarized** and embed the sandbox entitlements above.
 
-This is an intentional Gatekeeper / unsigned-distribution tradeoff, not a claim of sandbox enforcement on unsigned builds. Prefer building from source in Xcode (or a signed Developer ID release) when you want sandbox protections. See [docs/RELEASE.md](docs/RELEASE.md).
+`scripts/package-dmg.sh` remains an **unsigned** contributor fallback (`CODE_SIGNING_ALLOWED=NO`, no embedded entitlements / not sandboxed). Do not describe that path as the public Gatekeeper-clean install. See [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Reporting a vulnerability
 
@@ -46,7 +47,7 @@ We'll acknowledge receipt and work on a fix. This is a solo side project — ple
 
 | Version | Supported | Notes |
 |---------|-----------|-------|
-| 0.1.x   | ✅        | Current public release line (0.1.5) |
+| 0.1.x   | ✅        | Current public release line (0.1.7) |
 | < 0.1   | ❌        | Pre-release / not distributed |
 
 ---

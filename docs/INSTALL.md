@@ -3,25 +3,23 @@
 ## Download
 
 1. Go to **[GitHub Releases](https://github.com/jlgolson/muskometer/releases)**.
-2. Download the latest **`Muskometer-0.1.7.dmg`** (or the newest `Muskometer-<version>.dmg` on the releases page).
+2. Download the latest **`Muskometer-<version>.dmg`**.
 3. Open the DMG and drag **Muskometer** into **Applications**.
 4. Eject the disk image.
 
 **Requirements:** macOS 26.0 or later, internet access (Yahoo Finance + SEC EDGAR).
 
-## First launch (Gatekeeper)
+## First launch
 
-Muskometer releases are **unsigned** (no $99 Apple Developer account). macOS will block a normal double-click the first time.
+Current GitHub Release builds are **Developer ID–signed and notarized**. Open **Muskometer** from Applications (or Spotlight) with a normal double-click — Gatekeeper should not require right-click → Open.
 
-**Do this once:**
+If macOS still blocks an older unsigned DMG you already downloaded, use right-click → **Open** once, or replace it with the current release.
 
-1. Open **Applications**.
-2. **Right-click** (or Control-click) **Muskometer** → **Open**.
-3. Click **Open** in the dialog.
+## Updates
 
-After that, you can launch it normally from Applications or Spotlight.
+Signed builds include Sparkle (**Settings → General → Check for Updates Now**, or **Check for Updates…** in the app menu). Automatic checks are off until you enable them there.
 
-If you prefer **System Settings → Privacy & Security → Open Anyway**, that works too.
+In-app updates need a live appcast at `https://muskometer.org/appcast.xml` (from `docs/appcast.xml` on GitHub Pages). That file is not on `main` yet — until the feed is published, Check for Updates will not find a release. After merge/publish, Sparkle can check and download from GitHub Release assets.
 
 ## Find it in the menu bar
 
@@ -37,14 +35,10 @@ If you don't see it, other menu bar items may be hiding it — click the **◀**
 2. Open **Settings** (or press **⌘,**).
 3. Enable **Launch at login**.
 
-Muskometer will start quietly in the background whenever you log in.
-
 ## Build from source
 
-If you prefer to compile yourself (or there’s no release for your Mac yet):
-
 1. Clone: `git clone https://github.com/jlgolson/muskometer.git`
-2. Open `Muskometer.xcodeproj` in Xcode 15+
+2. Open `Muskometer.xcodeproj` in Xcode 26+
 3. Scheme **Muskometer**, destination **My Mac**, press **⌘R**
 
 ## Uninstall
@@ -58,7 +52,7 @@ Preferences are stored in `~/Library/Preferences/` under the app bundle ID (`org
 
 | Issue | What to try |
 |-------|-------------|
-| App won't open | Right-click → **Open** (see First launch above) |
+| App won't open | Download the latest notarized DMG from Releases; if you still have an old unsigned build, right-click → **Open** once |
 | Stale or `—` label | Click **Refresh** or wait for the next auto-refresh |
 | SEC sync message | Ownership updates daily from Form 4 (partial syncs retry); issuer outstanding for the parity card is best-effort companyfacts on the same cadence |
 | Wrong number overnight | Expected — outside regular hours the label reflects the last regular close |

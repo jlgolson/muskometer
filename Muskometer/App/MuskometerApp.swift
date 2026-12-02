@@ -19,7 +19,10 @@ struct MuskometerApp: App {
         NSApplication.shared.setActivationPolicy(.accessory)
         LaunchAtLoginManager.reconcile(with: AppSettings.shared)
         let settings = AppSettings.shared
-        let updateCoordinator = UpdateCoordinator(settings: settings)
+        let updateCoordinator = UpdateCoordinator(
+            settings: settings,
+            sparkleUpdater: SystemSparkleUpdater.shared
+        )
         let viewModel = GainsViewModel(settings: settings, updateCoordinator: updateCoordinator)
         self.viewModel = viewModel
         updateCoordinator.start()
@@ -58,6 +61,12 @@ struct MuskometerApp: App {
                     Task { await viewModel.refresh(force: true) }
                 }
                 .keyboardShortcut("r", modifiers: .command)
+            }
+
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") {
+                    viewModel.updateCoordinator.checkNow()
+                }
             }
 
             CommandGroup(replacing: .appSettings) {

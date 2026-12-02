@@ -2,51 +2,9 @@
 
 Guide for maintainers shipping builds to [GitHub Releases](https://github.com/jlgolson/muskometer/releases).
 
-## Primary path: unsigned DMG (current: v0.1.7)
+## Primary path: signed + notarized DMG (+ Sparkle)
 
-**This is what we ship today.** No Apple Developer Program ($99) required. Examples below use **0.1.7**; substitute the version you are shipping.
-
-```bash
-./scripts/package-dmg.sh
-```
-
-Builds a Release `.app` with `CODE_SIGNING_ALLOWED=NO`, then outputs:
-
-- `dist/Muskometer-<version>.dmg`
-- `dist/Muskometer-<version>.zip`
-
-No signing or notarization. Tell users to **right-click → Open** on first launch. See [INSTALL.md](INSTALL.md) for Gatekeeper steps.
-
-**Sandbox honesty:** Because signing is disabled, the entitlements file is **not** embedded. These artifacts are **not App Sandboxed**. Development builds and optional signed Developer ID builds (`scripts/release.sh`) *do* run with App Sandbox + `network.client` — see [SECURITY.md](../SECURITY.md). Do not describe the public unsigned DMG as sandboxed.
-
-### Tag and publish
-
-1. Confirm `MARKETING_VERSION` matches the release (e.g. `0.1.7`) in the Xcode project / `Info.plist`.
-2. Run `./scripts/package-dmg.sh`.
-3. Tag and push:
-
-```bash
-git tag v0.1.7
-git push origin v0.1.7
-```
-
-4. Create the GitHub Release and attach the artifacts:
-
-```bash
-gh release create v0.1.7 \
-  dist/Muskometer-0.1.7.dmg \
-  dist/Muskometer-0.1.7.zip \
-  --title "Muskometer 0.1.7" \
-  --notes "See CHANGELOG.md. Unsigned DMG — right-click → Open on first launch."
-```
-
-Or use the [New release](https://github.com/jlgolson/muskometer/releases/new) UI: choose tag `v0.1.7`, title **Muskometer 0.1.7**, attach `dist/Muskometer-0.1.7.dmg` (and optionally the `.zip`).
-
----
-
-## Optional / future: signed + notarized DMG
-
-When you have a **Developer ID Application** certificate and notarization credentials, end users get a normal double-click install. Use `scripts/release.sh` on your Mac — not required for the current unsigned release line.
+**This is what we ship on GitHub Releases.** Use `scripts/release.sh` on a Mac with Developer ID + notary credentials (this maintainer machine reuses the `APDesk` notarytool profile). End users get a normal double-click install; Sparkle powers in-app update checks once `docs/appcast.xml` is on `main`.
 
 The pipeline:
 
@@ -54,15 +12,17 @@ The pipeline:
 2. **Export** as `developer-id`
 3. Package **`dist/Muskometer-<version>.dmg`** (drag-to-Applications layout) and a **`.zip`** fallback
 4. **Notarize** with `xcrun notarytool` and staple the ticket (recommended)
-5. **Upload** to a GitHub Release tagged `v<version>` (manually — CI still ships unsigned by default)
+5. **Generate** `dist/appcast.xml` with Sparkle’s `generate_appcast` (EdDSA key in login keychain)
+6. **Upload** DMG/zip to a GitHub Release tagged `v<version>`, then publish the appcast to `docs/appcast.xml` (GitHub Pages → `https://muskometer.org/appcast.xml`)
 
 ### Preflight (no build)
 
-Checks Team ID resolution, Developer ID cert presence, and notarization credentials without archiving:
+Checks Team ID resolution (env, `Config/Release.xcconfig`, or auto-detect from Developer ID cert), cert presence, notarization credentials, and `generate_appcast` availability without archiving:
 
 ```bash
-export APPLE_TEAM_ID=AB12CD34EF   # or Config/Release.xcconfig
 ./scripts/release.sh --preflight
+# Auto-detects Team ID from the Developer ID cert and a working notarytool
+# profile (e.g. APDesk). Or set NOTARY_PROFILE / APPLE_TEAM_ID explicitly.
 ```
 
 Exit `0` means signing is ready. Missing notary creds still exits `0` with a warning (package will sign but Gatekeeper may warn until you notarize). Missing Team ID or Developer ID cert exits non-zero.
@@ -70,9 +30,6 @@ Exit `0` means signing is ready. Missing notary creds still exits `0` with a war
 ### Full signed release
 
 ```bash
-export APPLE_TEAM_ID=AB12CD34EF
-export NOTARY_PROFILE=muskometer-notary   # after notarytool store-credentials
-
 ./scripts/release.sh
 ```
 
@@ -84,8 +41,18 @@ gh release create v0.1.7 \
   dist/Muskometer-0.1.7.zip \
   --title "Muskometer 0.1.7" \
   --notes "Signed + notarized DMG — double-click to install."
+
+# Publish Sparkle feed (GitHub Pages)
+cp dist/appcast.xml docs/appcast.xml
+git add docs/appcast.xml && git commit -m "Publish Sparkle appcast for 0.1.7" && git push
 ```
+
 If CI already created an unsigned release for the same tag, either attach signed assets alongside with clear notes, or use a distinct tag — do not silently replace CI checksums without updating the release body.
+
+### Sparkle keys (one-time)
+
+EdDSA keys live in the login keychain (`generate_keys` from the Sparkle release tools). The public key is embedded as `SUPublicEDKey` in `Muskometer/Resources/Info.plist`. The private key must never be committed. `generate_appcast` reads it from the keychain (or `SPARKLE_PRIVATE_KEY_FILE`).
+
 ### One-time Apple setup
 
 #### 1. Enroll in the Apple Developer Program
@@ -187,37 +154,20 @@ Commit the version bump before tagging.
 
 ---
 
-## CI releases (unsigned, automatic)
+## CI tag workflow (still unsigned)
 
-Pushing a `v*` tag runs [`.github/workflows/release.yml`](../.github/workflows/release.yml):
+Pushing a `v*` tag runs [`.github/workflows/release.yml`](../.github/workflows/release.yml) with `package-dmg.sh` (unsigned). **Canonical user-facing assets** are the notarized files from local `release.sh` — upload/replace the GitHub Release DMG/zip after CI if needed, then refresh SHA-256 notes in the release body.
 
-1. `./scripts/verify.sh`
-2. `./scripts/package-dmg.sh`
-3. Upload `dist/Muskometer-*.dmg` and `.zip` to the GitHub Release
-
-**Do not** manually upload artifacts for the same tag afterward — CI assets are canonical and include SHA-256 checksums in the release notes.
-
-**Do not** delete and re-push a release tag without updating the GitHub Release body. Re-uploading assets changes file bytes; stale SHA-256 checksums in the release notes will no longer match. If you must replace artifacts on an existing tag, recompute checksums (`shasum -a 256` or `gh release view <tag> --json assets` for the `digest` field) and edit the release notes before announcing the build.
-
-For local testing before tagging:
-
-```bash
-./scripts/package-dmg.sh
-```
-
-### Optional: signed + notarized CI
-
-To automate `scripts/release.sh` instead, configure Apple secrets in the repo and replace the workflow steps. See workflow comments and the signed path above. Not required for the current unsigned release line.
+To automate notarized CI later, store Apple secrets in the repo and switch the workflow to `release.sh`.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---------|-----|
 | `No identity found` | Install Developer ID Application cert; unlock keychain |
-| `APPLE_TEAM_ID is not set` | Export env var or create `Config/Release.xcconfig` |
+| `APPLE_TEAM_ID is not set` | Export env var, use `Config/Release.xcconfig`, or install a Developer ID cert (auto-detect) |
 | Export fails provisioning | Ensure bundle ID `org.muskometer.app` is registered in your developer account |
-| Gatekeeper blocks app (unsigned) | User right-click → **Open** once; or switch to signed + notarized path |
-| Gatekeeper blocks app (signed) | Notarize and staple; re-upload DMG |
+| Gatekeeper blocks app | Confirm the DMG was notarized + stapled; re-run `release.sh` and re-upload |
 | `spctl` fails before notarize | Expected — stapling fixes it |
 
 ## Security notes

@@ -24,5 +24,16 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 Jordan Golson</string>
+	<!-- Sparkle (in-app updates for signed + notarized builds). Feed hosted on GitHub Pages. -->
+	<key>SUFeedURL</key>
+	<string>https://muskometer.org/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>uEQAZ5C/tWxUReRAlvOrvskjUCJScCIARjbPhz1XbZk=</string>
+	<key>SUEnableInstallerLauncherService</key>
+	<true/>
+	<key>SUEnableAutomaticChecks</key>
+	<false/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
 </dict>
 </plist>

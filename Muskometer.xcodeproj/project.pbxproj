@@ -80,6 +80,8 @@
 		A1000000000000000000005B /* NotificationServicesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000005B /* NotificationServicesTests.swift */; };
 		A1000000000000000000005C /* InterfaceAndCalendarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000005C /* InterfaceAndCalendarTests.swift */; };
 		A1000000000000000000005D /* RefreshLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000005D /* RefreshLifecycleTests.swift */; };
+		A1000000000000000000005E /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A22000000000000000000001 /* Sparkle */; };
+		A1000000000000000000005F /* SparkleUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000005E /* SparkleUpdater.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -160,6 +162,7 @@
 		A2000000000000000000005B /* NotificationServicesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationServicesTests.swift; sourceTree = "<group>"; };
 		A2000000000000000000005C /* InterfaceAndCalendarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceAndCalendarTests.swift; sourceTree = "<group>"; };
 		A2000000000000000000005D /* RefreshLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshLifecycleTests.swift; sourceTree = "<group>"; };
+		A2000000000000000000005E /* SparkleUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkleUpdater.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -168,6 +171,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000035 /* Charts.framework in Frameworks */,
+				A1000000000000000000005E /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -296,6 +300,7 @@
 				A2000000000000000000003F /* UpdateChecking.swift */,
 				A20000000000000000000040 /* GitHubReleaseUpdateChecker.swift */,
 				A20000000000000000000041 /* UpdateCoordinator.swift */,
+				A2000000000000000000005E /* SparkleUpdater.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -377,6 +382,9 @@
 			dependencies = (
 			);
 			name = Muskometer;
+			packageProductDependencies = (
+				A22000000000000000000001 /* Sparkle */,
+			);
 			productName = Muskometer;
 			productReference = A30000000000000000000001 /* Muskometer.app */;
 			productType = "com.apple.product-type.application";
@@ -426,6 +434,9 @@
 				Base,
 			);
 			mainGroup = A50000000000000000000001;
+			packageReferences = (
+				A21000000000000000000001 /* XCRemoteSwiftPackageReference "Sparkle" */,
+			);
 			productRefGroup = A50000000000000000000003 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -510,6 +521,7 @@
 				A1000000000000000000003F /* UpdateChecking.swift in Sources */,
 				A10000000000000000000040 /* GitHubReleaseUpdateChecker.swift in Sources */,
 				A10000000000000000000041 /* UpdateCoordinator.swift in Sources */,
+				A1000000000000000000005F /* SparkleUpdater.swift in Sources */,
 				A10000000000000000000043 /* SemanticVersion.swift in Sources */,
 				A10000000000000000000045 /* NotificationAuthorization.swift in Sources */,
 				A10000000000000000000046 /* ShareCountTextInput.swift in Sources */,
@@ -704,6 +716,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A21000000000000000000001 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.10.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A22000000000000000000001 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A21000000000000000000001 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A70000000000000000000001 /* Project object */;
 }

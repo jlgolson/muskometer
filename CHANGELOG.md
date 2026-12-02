@@ -12,7 +12,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 - **Sparkle in-app updates** — Sparkle 2.10 via SPM; Settings / app menu “Check for Updates”; appcast published to Pages as `docs/appcast.xml` → `https://muskometer.org/appcast.xml` after merge to `main`.
 - **Local-only verify** — drop GitHub Actions `macos` CI that ran full `scripts/verify.sh` (too expensive); maintainers run verify on a Mac before merge/tag.
 
-## [0.1.7] - 2026-09-10
+## [0.1.7] - 2026-12-02
 
 Restore the main popover's comparison and chart depth, and improve holdings, refresh, and notification reliability.
 

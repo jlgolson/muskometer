@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 import UserNotifications
 import XCTest
@@ -788,6 +789,26 @@ final class LoginStatusRegressionTests: XCTestCase {
         XCTAssertEqual(manager.calls, [])
         XCTAssertFalse(settings.launchAtLogin)
         XCTAssertNotNil(settings.launchAtLoginError)
+    }
+
+    /// SMAppService.mainApp returns `.notFound` when the app is simply not a
+    /// login item (including after the user deletes it in System Settings).
+    /// That must map to registerable `.notRegistered`, not hard `.unavailable`.
+    func testMainAppNotFoundMapsToNotRegisteredNotUnavailable() {
+        XCTAssertEqual(LaunchAtLoginManager.mapStatus(.notFound), .notRegistered)
+        XCTAssertEqual(LaunchAtLoginManager.mapStatus(.notRegistered), .notRegistered)
+        XCTAssertEqual(LaunchAtLoginManager.mapStatus(.enabled), .enabled)
+        XCTAssertEqual(LaunchAtLoginManager.mapStatus(.requiresApproval), .requiresApproval)
+    }
+
+    func testNotFoundEquivalentAllowsEnableAfterLoginItemDeletion() {
+        let manager = StatusAwareLoginManager()
+        manager.status = .notRegistered // mapped from SMAppService.mainApp .notFound
+        let settings = AppSettings(defaults: defaults(), launchAtLoginManager: manager)
+        settings.launchAtLogin = true
+        XCTAssertEqual(manager.calls, [true])
+        XCTAssertTrue(settings.launchAtLogin)
+        XCTAssertEqual(manager.status, .requiresApproval)
     }
 }
 

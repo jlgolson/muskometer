@@ -6,6 +6,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 ## [Unreleased]
 
+### Fixed
+
+- **Launch at login** — treat `SMAppService.mainApp` `.notFound` as registerable off (including after deleting the Login Item), instead of a hard “unavailable” install error that blocked the toggle.
+
 ## [0.1.8] - 2026-12-02
 
 Strip notarization marketing noise, restore popover/Settings look, and ship Sparkle/notarization plumbing without colliding with the already-shipped notarized **0.1.7**.

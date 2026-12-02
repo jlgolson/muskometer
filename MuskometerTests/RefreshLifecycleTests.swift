@@ -174,7 +174,7 @@ final class GainsViewModelIssuerOutstandingSyncTests: XCTestCase {
         XCTAssertEqual(settings.sharesOutstanding(for: "TSLA"), 3_000_000_000)
         XCTAssertEqual(settings.sharesOutstanding(for: "SPCX"), 12_000_000_000)
         // Ownership counts unchanged by outstanding sync
-        XCTAssertEqual(settings.shareCount(for: "TSLA"), 710_172_677)
+        XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
         XCTAssertEqual(settings.shareCount(for: "SPCX"), 5_116_475_230)
     }
 

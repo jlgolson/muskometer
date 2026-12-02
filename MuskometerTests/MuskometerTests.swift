@@ -476,7 +476,7 @@ final class AppSettingsTests: XCTestCase {
 
         let settings = AppSettings(defaults: defaults)
 
-        XCTAssertEqual(settings.shareCount(for: "TSLA"), 710_172_677)
+        XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
         XCTAssertEqual(settings.shareCount(for: "SPCX"), 5_116_475_230)
         XCTAssertEqual(settings.selectedPersonID, TrackedPersonProfile.musk.id)
         XCTAssertTrue(settings.showMenuBarIcon)
@@ -544,14 +544,16 @@ final class IssuerSharesOutstandingTests: XCTestCase {
     }
 
     func testBundledDefaultsAndKeys() {
-        XCTAssertEqual(IssuerSharesOutstanding.defaultTSLA, 3_949_547_394)
-        XCTAssertEqual(IssuerSharesOutstanding.defaultSPCX, 13_571_069_199)
+        XCTAssertEqual(IssuerSharesOutstanding.defaultTSLA, 3_952_757_946)
+        XCTAssertEqual(IssuerSharesOutstanding.defaultSPCX, 13_581_063_709)
         XCTAssertEqual(IssuerSharesOutstanding.defaultOutstanding(for: "TSLA"), IssuerSharesOutstanding.defaultTSLA)
         XCTAssertEqual(IssuerSharesOutstanding.defaultOutstanding(for: "tsla"), IssuerSharesOutstanding.defaultTSLA)
         XCTAssertEqual(IssuerSharesOutstanding.defaultOutstanding(for: "SPCX"), IssuerSharesOutstanding.defaultSPCX)
         XCTAssertNil(IssuerSharesOutstanding.defaultOutstanding(for: "AAPL"))
         XCTAssertEqual(IssuerSharesOutstanding.userDefaultsKey(for: "tsla"), "sharesOutstanding_TSLA")
         XCTAssertEqual(IssuerSharesOutstanding.userDefaultsKey(for: "SPCX"), "sharesOutstanding_SPCX")
+        XCTAssertEqual(IssuerSharesOutstanding.defaultAsOfLabel(for: "TSLA"), "2026-10-15")
+        XCTAssertEqual(IssuerSharesOutstanding.defaultAsOfLabel(for: "SPCX"), "2026-10-15")
     }
 
     func testMuskHoldingsHaveIssuerCIKs() {
@@ -569,7 +571,7 @@ final class IssuerSharesOutstandingTests: XCTestCase {
         XCTAssertEqual(settings.sharesOutstanding(for: "UNKNOWN"), 0)
         XCTAssertEqual(settings.outstandingProvenance(for: "TSLA"), .bundledDefault)
         XCTAssertTrue(settings.outstandingProvenanceCaption(for: "TSLA").contains("bundled default"))
-        XCTAssertTrue(settings.outstandingProvenanceCaption(for: "TSLA").contains("2026-07-16"))
+        XCTAssertTrue(settings.outstandingProvenanceCaption(for: "TSLA").contains("2026-10-15"))
     }
 
     func testCompanyfactsProvenancePersistsAsOf() {
@@ -670,18 +672,26 @@ final class IssuerSharesOutstandingTests: XCTestCase {
 
         XCTAssertEqual(settings.sharesOutstanding(for: "TSLA"), IssuerSharesOutstanding.defaultTSLA)
         XCTAssertEqual(settings.sharesOutstanding(for: "SPCX"), IssuerSharesOutstanding.defaultSPCX)
-        XCTAssertEqual(settings.shareCount(for: "TSLA"), 710_172_677)
+        XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
         XCTAssertEqual(settings.shareCount(for: "SPCX"), 5_116_475_230)
     }
 
-    func testMigrateStoredOutstandingRewritesPriorSPCXCoverDefault() {
+    func testMigrateStoredOutstandingRewritesPriorFingerprints() {
         XCTAssertEqual(
             IssuerSharesOutstanding.migrateStoredOutstanding(13_181_779_945, symbol: "SPCX"),
-            13_571_069_199
+            13_581_063_709
         )
         XCTAssertEqual(
             IssuerSharesOutstanding.migrateStoredOutstanding(13_181_779_945, symbol: "spcx"),
-            13_571_069_199
+            13_581_063_709
+        )
+        XCTAssertEqual(
+            IssuerSharesOutstanding.migrateStoredOutstanding(13_571_069_199, symbol: "SPCX"),
+            13_581_063_709
+        )
+        XCTAssertEqual(
+            IssuerSharesOutstanding.migrateStoredOutstanding(3_949_547_394, symbol: "TSLA"),
+            3_952_757_946
         )
     }
 
@@ -691,33 +701,37 @@ final class IssuerSharesOutstandingTests: XCTestCase {
             8_888_888_888
         )
         XCTAssertEqual(
-            IssuerSharesOutstanding.migrateStoredOutstanding(13_571_069_199, symbol: "SPCX"),
-            13_571_069_199
+            IssuerSharesOutstanding.migrateStoredOutstanding(13_581_063_709, symbol: "SPCX"),
+            13_581_063_709
         )
         XCTAssertEqual(
             IssuerSharesOutstanding.migrateStoredOutstanding(13_181_779_945, symbol: "TSLA"),
             13_181_779_945
         )
+        XCTAssertEqual(
+            IssuerSharesOutstanding.migrateStoredOutstanding(3_952_757_946, symbol: "TSLA"),
+            3_952_757_946
+        )
     }
 
-    func testLoadRemigratesPriorSPCXCoverOutstandingAndPersists() {
+    func testLoadRemigratesPriorOutstandingFingerprintsAndPersists() {
         let suiteName = "MuskometerTests-outstanding-migrate-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
-        defaults.set(String(13_181_779_945), forKey: IssuerSharesOutstanding.userDefaultsKey(for: "SPCX"))
-        defaults.set(String(8_888_888_888), forKey: IssuerSharesOutstanding.userDefaultsKey(for: "TSLA"))
+        defaults.set(String(13_571_069_199), forKey: IssuerSharesOutstanding.userDefaultsKey(for: "SPCX"))
+        defaults.set(String(3_949_547_394), forKey: IssuerSharesOutstanding.userDefaultsKey(for: "TSLA"))
 
         let settings = AppSettings(defaults: defaults)
 
-        XCTAssertEqual(settings.sharesOutstanding(for: "SPCX"), 13_571_069_199)
-        XCTAssertEqual(settings.sharesOutstanding(for: "TSLA"), 8_888_888_888)
+        XCTAssertEqual(settings.sharesOutstanding(for: "SPCX"), 13_581_063_709)
+        XCTAssertEqual(settings.sharesOutstanding(for: "TSLA"), 3_952_757_946)
         XCTAssertEqual(
             defaults.string(forKey: IssuerSharesOutstanding.userDefaultsKey(for: "SPCX")),
-            String(13_571_069_199)
+            String(13_581_063_709)
         )
         XCTAssertEqual(
             defaults.string(forKey: IssuerSharesOutstanding.userDefaultsKey(for: "TSLA")),
-            String(8_888_888_888)
+            String(3_952_757_946)
         )
     }
 
@@ -726,8 +740,8 @@ final class IssuerSharesOutstandingTests: XCTestCase {
 
         XCTAssertNil(defaults.string(forKey: IssuerSharesOutstanding.userDefaultsKey(for: "SPCX")))
         XCTAssertNil(defaults.string(forKey: IssuerSharesOutstanding.userDefaultsKey(for: "TSLA")))
-        XCTAssertEqual(settings.sharesOutstanding(for: "SPCX"), 13_571_069_199)
-        XCTAssertEqual(settings.sharesOutstanding(for: "TSLA"), 3_949_547_394)
+        XCTAssertEqual(settings.sharesOutstanding(for: "SPCX"), 13_581_063_709)
+        XCTAssertEqual(settings.sharesOutstanding(for: "TSLA"), 3_952_757_946)
     }
 }
 

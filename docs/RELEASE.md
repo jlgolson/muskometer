@@ -4,7 +4,7 @@ Guide for maintainers shipping builds to [GitHub Releases](https://github.com/jl
 
 ## Primary path: signed + notarized DMG (+ Sparkle)
 
-**This is what we ship on GitHub Releases.** Use `scripts/release.sh` on a Mac with Developer ID + notary credentials (this maintainer machine reuses the `APDesk` notarytool profile). End users get a normal double-click install; Sparkle powers in-app update checks once `docs/appcast.xml` is on `main`.
+**This is what we ship on GitHub Releases.** Use `scripts/release.sh` on a Mac with Developer ID + notary credentials (this maintainer machine reuses the `APDesk` notarytool profile). Publish `docs/appcast.xml` so Sparkle can find updates.
 
 The pipeline:
 
@@ -40,7 +40,7 @@ gh release create v0.1.7 \
   dist/Muskometer-0.1.7.dmg \
   dist/Muskometer-0.1.7.zip \
   --title "Muskometer 0.1.7" \
-  --notes "Signed + notarized DMG — double-click to install."
+  --notes "Muskometer <version>"
 
 # Publish Sparkle feed (GitHub Pages)
 cp dist/appcast.xml docs/appcast.xml

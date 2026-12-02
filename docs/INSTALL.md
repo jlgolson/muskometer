@@ -11,15 +11,15 @@
 
 ## First launch
 
-Current GitHub Release builds are **Developer ID–signed and notarized**. Open **Muskometer** from Applications (or Spotlight) with a normal double-click — Gatekeeper should not require right-click → Open.
+Open **Muskometer** from Applications (or Spotlight).
 
-If macOS still blocks an older unsigned DMG you already downloaded, use right-click → **Open** once, or replace it with the current release.
+If macOS blocks the app, right-click → **Open** once, or download the latest release again.
 
 ## Updates
 
 Signed builds include Sparkle (**Settings → General → Check for Updates Now**, or **Check for Updates…** in the app menu). Automatic checks are off until you enable them there.
 
-In-app updates need a live appcast at `https://muskometer.org/appcast.xml` (from `docs/appcast.xml` on GitHub Pages). That file is not on `main` yet — until the feed is published, Check for Updates will not find a release. After merge/publish, Sparkle can check and download from GitHub Release assets.
+The update feed is `https://muskometer.org/appcast.xml` (from `docs/appcast.xml` on GitHub Pages). Sparkle downloads release assets from GitHub Releases.
 
 ## Find it in the menu bar
 
@@ -52,7 +52,7 @@ Preferences are stored in `~/Library/Preferences/` under the app bundle ID (`org
 
 | Issue | What to try |
 |-------|-------------|
-| App won't open | Download the latest notarized DMG from Releases; if you still have an old unsigned build, right-click → **Open** once |
+| App won't open | Download the latest DMG from Releases; if macOS blocks it, right-click → **Open** once |
 | Stale or `—` label | Click **Refresh** or wait for the next auto-refresh |
 | SEC sync message | Ownership updates daily from Form 4 (partial syncs retry); issuer outstanding for the parity card is best-effort companyfacts on the same cadence |
 | Wrong number overnight | Expected — outside regular hours the label reflects the last regular close |

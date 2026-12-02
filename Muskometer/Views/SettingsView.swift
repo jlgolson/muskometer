@@ -29,15 +29,28 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
 
-            TabView(selection: $selectedTab) {
-                tabPage(.general) { generalTab }
-                tabPage(.sharing) { sharingTab }
-                tabPage(.alerts) { alertsTab }
-                tabPage(.menuBar) { menuBarTab }
-                tabPage(.holdings) { holdingsTab }
+            // macOS HIG: prefer a segmented control for a small set of top-level
+            // sections (WWDC19 “Designing iPad Apps for Mac”), not an iOS-style
+            // TabView. Text-only segments — Label(title, systemImage:) truncates
+            // every segment to "…" at this 560pt Settings width.
+            Picker("Settings section", selection: $selectedTab) {
+                ForEach(SettingsTab.allCases) { tab in
+                    Text(tab.segmentTitle)
+                        .tag(tab)
+                        // Abbreviated segment text still exposes the full section name to VoiceOver / hover.
+                        .accessibilityLabel(tab.title)
+                        .help(tab.title)
+                }
             }
-            .tabViewStyle(.automatic)
-            .frame(maxHeight: .infinity)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityLabel("Settings section")
+            .accessibilityAddTraits(.isTabBar)
+
+            tabContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(selectedTab.title)
 
             footer
         }
@@ -77,17 +90,22 @@ struct SettingsView: View {
         }
     }
 
-    private func tabPage<Content: View>(_ tab: SettingsTab, @ViewBuilder content: () -> Content) -> some View {
+    @ViewBuilder
+    private var tabContent: some View {
         ScrollView(.vertical) {
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 4)
-                .padding(.bottom, 8)
+            Group {
+                switch selectedTab {
+                case .general: generalTab
+                case .sharing: sharingTab
+                case .alerts: alertsTab
+                case .menuBar: menuBarTab
+                case .holdings: holdingsTab
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
+            .padding(.bottom, 8)
         }
-        .tabItem {
-            Label(tab.title, systemImage: tab.systemImage)
-        }
-        .tag(tab)
     }
 
     private var header: some View {
@@ -567,13 +585,14 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
         }
     }
 
-    var systemImage: String {
+    /// Short labels for the segmented control so five tabs fit without truncating to "…".
+    var segmentTitle: String {
         switch self {
-        case .general: return "gearshape"
-        case .sharing: return "square.and.arrow.up"
-        case .alerts: return "bell"
-        case .menuBar: return "menubar.rectangle"
-        case .holdings: return "chart.pie"
+        case .general: return "General"
+        case .sharing: return "Sharing"
+        case .alerts: return "Alerts"
+        case .menuBar: return "Menu"
+        case .holdings: return "Holdings"
         }
     }
 }

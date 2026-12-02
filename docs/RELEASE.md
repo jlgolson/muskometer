@@ -33,21 +33,24 @@ Exit `0` means signing is ready. Missing notary creds still exits `0` with a war
 ./scripts/release.sh
 ```
 
-Then publish (example — substitute the version printed by the script):
+Then publish with **user-facing** notes (first-time visitors on the Releases page — no Developer ID / notarization / Gatekeeper / SMAppService / recut / notary IDs). `release.sh` writes `dist/release-notes.md` via `scripts/release-notes.sh` from `CHANGELOG.md` plus install steps:
 
 ```bash
-gh release create v0.1.7 \
-  dist/Muskometer-0.1.7.dmg \
-  dist/Muskometer-0.1.7.zip \
-  --title "Muskometer 0.1.7" \
-  --notes "Muskometer <version>"
+gh release create v0.1.8 \
+  dist/Muskometer-0.1.8.dmg \
+  dist/Muskometer-0.1.8.zip \
+  --title "Muskometer 0.1.8" \
+  --notes-file dist/release-notes.md
+
+# Or edit an existing release in place:
+# gh release edit v0.1.8 --notes-file dist/release-notes.md
 
 # Publish Sparkle feed (GitHub Pages)
 cp dist/appcast.xml docs/appcast.xml
-git add docs/appcast.xml && git commit -m "Publish Sparkle appcast for 0.1.7" && git push
+git add docs/appcast.xml && git commit -m "Publish Sparkle appcast for 0.1.8" && git push
 ```
 
-If CI already created an unsigned release for the same tag, either attach signed assets alongside with clear notes, or use a distinct tag — do not silently replace CI checksums without updating the release body.
+Keep `CHANGELOG.md` version sections visitor-readable; CI and `release-notes.sh` paste them into the GitHub body. If CI already created a release for the same tag, replace assets carefully and refresh the body with `release-notes.sh` so checksums stay accurate.
 
 ### Sparkle keys (one-time)
 

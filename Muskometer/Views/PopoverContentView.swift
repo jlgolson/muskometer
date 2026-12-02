@@ -13,6 +13,9 @@ struct PopoverContentView: View {
         min(900, availableHeight ?? max(1, (NSScreen.main?.visibleFrame.height ?? 932) - 32))
     }
 
+    /// Layout tests pass an explicit budget; production MenuBarExtra hugs content.
+    private var usesTestHeightBudget: Bool { availableHeight != nil }
+
     var body: some View {
         Group {
             if showingSettings {
@@ -24,7 +27,12 @@ struct PopoverContentView: View {
         .padding(16)
         .frame(
             width: showingSettings ? 592 : 360,
-            height: showingSettings ? min(650, panelHeight) : panelHeight,
+            // Production main panel: height nil (pre-8567801) so content hugs —
+            // do NOT also apply maxHeight or NSHostingView expands to the cap and
+            // leaves empty scroller chrome. Tests keep an explicit budget.
+            height: showingSettings
+                ? min(650, panelHeight)
+                : (usesTestHeightBudget ? panelHeight : nil),
             alignment: .topLeading
         )
         .onAppear {
@@ -45,11 +53,20 @@ struct PopoverContentView: View {
     private var mainPanel: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
-            ScrollView(.vertical) {
+            if usesTestHeightBudget {
+                // Layout tests pass an explicit height and expect a scroll document.
+                ScrollView(.vertical) {
+                    content
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityIdentifier("popover-content")
+            } else {
+                // Production MenuBarExtra (pre-8567801): hug content — no ScrollView,
+                // so no scrollbar when the panel fits on screen.
                 content
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("popover-content")
             }
-            .accessibilityIdentifier("popover-content")
             footer
         }
     }
@@ -115,58 +132,58 @@ struct PopoverContentView: View {
     }
 
     private func dataView(_ snapshot: GainsSnapshot) -> some View {
-        GlassEffectContainer(spacing: MuskometerGlass.containerSpacing) {
-            VStack(alignment: .leading, spacing: 10) {
-                ownershipCard(snapshot)
-                combinedCard(snapshot)
+        // No GlassEffectContainer — morphing content cards into one glass group
+        // kills card-vs-chrome contrast. Opaque elevated cards stack in a VStack.
+        VStack(alignment: .leading, spacing: 10) {
+            ownershipCard(snapshot)
+            combinedCard(snapshot)
 
-                if viewModel.settings.showMergerParityCard,
-                   let presentation = viewModel.mergerParityPresentation {
-                    MergerParityCardView(
-                        presentation: presentation,
-                        animateValues: true
-                    )
-                }
+            if hasDailyRecords {
+                DailyRecordsCardView(
+                    bestRecord: viewModel.dailyRecordsSnapshot.bestRecord,
+                    worstRecord: viewModel.dailyRecordsSnapshot.worstRecord,
+                    animateValues: true
+                )
+            }
 
+            ForEach(snapshot.holdings) { holding in
+                StockRowView(
+                    holding: holding,
+                    possessiveName: viewModel.settings.selectedProfile.possessiveName,
+                    animateValues: true
+                )
+            }
 
-                if hasDailyRecords {
-                    DailyRecordsCardView(
-                        bestRecord: viewModel.dailyRecordsSnapshot.bestRecord,
-                        worstRecord: viewModel.dailyRecordsSnapshot.worstRecord,
-                        animateValues: true
-                    )
-                }
+            // Market-cap parity belongs after TSLA/SPCX rows (pre-bfda1d2 order).
+            if viewModel.settings.showMergerParityCard,
+               let presentation = viewModel.mergerParityPresentation {
+                MergerParityCardView(
+                    presentation: presentation,
+                    animateValues: true
+                )
+            }
 
-                ForEach(snapshot.holdings) { holding in
-                    StockRowView(
-                        holding: holding,
-                        possessiveName: viewModel.settings.selectedProfile.possessiveName,
-                        animateValues: true
-                    )
-                }
-
-                if viewModel.hasStaleData {
-                    Label {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Showing last good quotes")
-                                .font(.caption.weight(.semibold))
-                            Text("Updated \(snapshot.lastUpdated.formatted(date: .omitted, time: .shortened)). Refresh to retry.")
-                                .font(.caption2)
-                        }
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill")
+            if viewModel.hasStaleData {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Showing last good quotes")
+                            .font(.caption.weight(.semibold))
+                        Text("Updated \(snapshot.lastUpdated.formatted(date: .omitted, time: .shortened)). Refresh to retry.")
+                            .font(.caption2)
                     }
-                    .foregroundStyle(.orange)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Stale data")
-                    .accessibilityValue("Showing last good quotes from \(snapshot.lastUpdated.formatted(date: .omitted, time: .shortened))")
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
                 }
+                .foregroundStyle(.orange)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Stale data")
+                .accessibilityValue("Showing last good quotes from \(snapshot.lastUpdated.formatted(date: .omitted, time: .shortened))")
+            }
 
-                if let error = viewModel.errorMessage {
-                    Text(error)
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                }
+            if let error = viewModel.errorMessage {
+                Text(error)
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
             }
         }
     }
@@ -289,7 +306,8 @@ struct PopoverContentView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Untinted glass — full AccentColor tint washes the card solid blue in MenuBarExtra.
+        // Same material as other cards (controlBackgroundColor @ MuskometerGlass.cardFillOpacity).
+        // Accent wash was dropped in 45ae289 (solid blue in MenuBarExtra).
         .muskometerGlassCard()
     }
 

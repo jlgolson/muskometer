@@ -12,11 +12,11 @@ A lightweight native macOS menu bar app that tracks Elon Musk's daily **paper ga
 
 1. **[GitHub Releases](https://github.com/jlgolson/muskometer/releases)** — download the latest `Muskometer-<version>.dmg`
 2. Open the DMG, drag **Muskometer** to **Applications**
-3. Open from Applications (Developer ID–signed and notarized — Gatekeeper should accept a normal double-click)
+3. Open **Muskometer** from Applications
 
 Step-by-step help: **[docs/INSTALL.md](docs/INSTALL.md)**
 
-In-app updates use Sparkle (**Settings → General → Check for Updates**, or the app menu). The public feed is `https://muskometer.org/appcast.xml` once `docs/appcast.xml` is on `main` — until then, Check for Updates will not find a feed.
+In-app updates use Sparkle (**Settings → General → Check for Updates**, or the app menu). The public feed is `https://muskometer.org/appcast.xml`.
 
 ### Build from source
 

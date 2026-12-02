@@ -29,23 +29,17 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
 
-            // macOS HIG: prefer a segmented control for a small set of top-level
-            // sections (WWDC19 “Designing iPad Apps for Mac”), not an iOS-style
-            // TabView. Text-only segments — Label(title, systemImage:) truncates
-            // every segment to "…" at this 560pt Settings width.
+            // Five full titles do not fit a segmented control at this width (truncates
+            // to "…"). HIG: use a menu picker for section switching in a compact pane.
             Picker("Settings section", selection: $selectedTab) {
                 ForEach(SettingsTab.allCases) { tab in
-                    Text(tab.segmentTitle)
-                        .tag(tab)
-                        // Abbreviated segment text still exposes the full section name to VoiceOver / hover.
-                        .accessibilityLabel(tab.title)
-                        .help(tab.title)
+                    Text(tab.title).tag(tab)
                 }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             .labelsHidden()
             .accessibilityLabel("Settings section")
-            .accessibilityAddTraits(.isTabBar)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             tabContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -60,6 +54,8 @@ struct SettingsView: View {
             // Re-check Login Items after user may have approved in System Settings
             // (launch reconcile only runs at app start, so pending can otherwise stick).
             settings.syncLaunchAtLoginFromService()
+            // Re-show denied hint when opening Settings with thresholds already enabled.
+            viewModel?.refreshNotificationAuthorizationMessageIfNeeded()
         }
         .onDisappear {
             applyShareCounts()
@@ -92,20 +88,31 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var tabContent: some View {
-        ScrollView(.vertical) {
-            Group {
-                switch selectedTab {
-                case .general: generalTab
-                case .sharing: sharingTab
-                case .alerts: alertsTab
-                case .menuBar: menuBarTab
-                case .holdings: holdingsTab
-                }
+        // Prefer a non-scrolling page when the section fits the pane — avoids a
+        // needless scrollbar on General (and other short tabs). Scroll only when
+        // ViewThatFits cannot place the page in the available height.
+        ViewThatFits(in: .vertical) {
+            tabPage
+            ScrollView(.vertical) {
+                tabPage
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4)
-            .padding(.bottom, 8)
         }
+    }
+
+    @ViewBuilder
+    private var tabPage: some View {
+        Group {
+            switch selectedTab {
+            case .general: generalTab
+            case .sharing: sharingTab
+            case .alerts: alertsTab
+            case .menuBar: menuBarTab
+            case .holdings: holdingsTab
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .padding(.bottom, 8)
     }
 
     private var header: some View {

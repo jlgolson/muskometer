@@ -6,13 +6,28 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-02
+
+Strip notarization marketing noise, restore popover/Settings look, and ship Sparkle/notarization plumbing without colliding with the already-shipped notarized **0.1.7**.
+
 ### Added
 
 - **Developer ID + notarization release path** — `scripts/release.sh` auto-detects Team ID from the Developer ID cert, packages DMG/zip, notarizes with `notarytool` when credentials are present, and writes a Sparkle `appcast.xml`.
 - **Sparkle in-app updates** — Sparkle 2.10 via SPM; Settings / app menu “Check for Updates”; appcast published to Pages as `docs/appcast.xml` → `https://muskometer.org/appcast.xml` after merge to `main`.
 - **Local-only verify** — drop GitHub Actions `macos` CI that ran full `scripts/verify.sh` (too expensive); maintainers run verify on a Mac before merge/tag.
 
-## [0.1.7] - 2026-09-10
+### Fixed
+
+- **Popover layout** — restore market-cap parity after TSLA/SPCX (pre-`bfda1d2` order); production MenuBarExtra hugs content again (pre-`8567801`: `height` nil, no `ScrollView`) so a fitting panel has no scrollbar; layout tests keep an explicit height budget.
+- **Popover contrast** — restore v0.1.5-style card material (`controlBackgroundColor`) at **0.80** opacity (was 0.55 in v0.1.5; raised for stronger separation) instead of ultra-clear Liquid Glass / `GlassEffectContainer` or fully opaque ShareCard fills.
+- **Settings** — restore elevated card chrome (undo Form) with a menu picker for sections (full titles; segmented truncated to “…” at this width); `ViewThatFits` so short tabs do not install a needless scroller.
+
+### Changed
+
+- **Version** — marketing **0.1.8**, build **29**.
+- Strip notarization marketing from install/docs copy; point the `v0.1.7` release Source code tag at the prior ship commit when retagging.
+
+## [0.1.7] - 2026-12-02
 
 Restore the main popover's comparison and chart depth, and improve holdings, refresh, and notification reliability.
 

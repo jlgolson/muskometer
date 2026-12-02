@@ -17,7 +17,9 @@ If macOS still blocks an older unsigned DMG you already downloaded, use right-cl
 
 ## Updates
 
-Signed builds include Sparkle. Use **Settings → Check for Updates**, or enable automatic checks there. The appcast URL is `https://muskometer.org/appcast.xml` (served from `docs/appcast.xml` on GitHub Pages after it lands on `main`).
+Signed builds include Sparkle (**Settings → General → Check for Updates Now**, or **Check for Updates…** in the app menu). Automatic checks are off until you enable them there.
+
+In-app updates need a live appcast at `https://muskometer.org/appcast.xml` (from `docs/appcast.xml` on GitHub Pages). That file is not on `main` yet — until the feed is published, Check for Updates will not find a release. After merge/publish, Sparkle can check and download from GitHub Release assets.
 
 ## Find it in the menu bar
 

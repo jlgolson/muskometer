@@ -9,7 +9,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 ### Added
 
 - **Developer ID + notarization release path** — `scripts/release.sh` auto-detects Team ID from the Developer ID cert, packages DMG/zip, notarizes with `notarytool` when credentials are present, and writes a Sparkle `appcast.xml`.
-- **Sparkle in-app updates** — Sparkle 2.10 via SPM; Settings / app menu “Check for Updates”; feed at `https://muskometer.org/appcast.xml`.
+- **Sparkle in-app updates** — Sparkle 2.10 via SPM; Settings / app menu “Check for Updates”; appcast published to Pages as `docs/appcast.xml` → `https://muskometer.org/appcast.xml` after merge to `main`.
 
 ## [0.1.7] - 2026-09-10
 

@@ -5,6 +5,7 @@ Static landing page for Muskometer, served from this `/docs` folder.
 | File | Purpose |
 |------|---------|
 | `index.html` | Landing page |
+| `appcast.xml` | Sparkle update feed (`https://muskometer.org/appcast.xml`) |
 | `styles.css` | Styles |
 | `favicon.png` | Favicon |
 | `screenshots/app-capture.png` | Popover capture (source for preview/OG composites) |

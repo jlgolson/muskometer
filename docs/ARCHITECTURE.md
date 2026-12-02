@@ -149,8 +149,8 @@ This is intentional for v0.1.0 — no external holiday API. **Maintainers must e
 
 ## Sandbox & storage
 
-- **Sandboxed builds** (Xcode Debug/Release product, optional signed Developer ID via `scripts/release.sh`): App Sandbox + `network.client` only (`Muskometer/Muskometer.entitlements`).
-- **Public release path** (`scripts/release.sh`): Developer ID–signed, notarized, sandboxed; Sparkle for updates. **Unsigned fallback** (`scripts/package-dmg.sh`): `CODE_SIGNING_ALLOWED=NO` — no embedded entitlements. See [SECURITY.md](../SECURITY.md) and [RELEASE.md](RELEASE.md).
+- **Sandboxed builds** (Xcode Debug/Release product and notarized Developer ID via `scripts/release.sh`): App Sandbox + `network.client` + Sparkle installer XPC mach-lookup (`Muskometer/Muskometer.entitlements`).
+- **Public release path** (`scripts/release.sh`): Developer ID–signed, notarized, sandboxed; Sparkle for updates. **Unsigned contributor fallback** (`scripts/package-dmg.sh`): `CODE_SIGNING_ALLOWED=NO` — no embedded entitlements. See [SECURITY.md](../SECURITY.md) and [RELEASE.md](RELEASE.md).
 - Ownership counts, issuer outstanding, refresh interval, display mode, parity card toggle, launch-at-login → **UserDefaults**.
 - No local database, no analytics SDK, no API keys.
 

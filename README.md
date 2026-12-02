@@ -18,7 +18,7 @@ A lightweight native macOS menu bar app that tracks Elon Musk's daily **paper ga
 
 Step-by-step help: **[docs/INSTALL.md](docs/INSTALL.md)**
 
-In-app updates use Sparkle (**Settings → Check for Updates**). The public feed is `https://muskometer.org/appcast.xml` once that file is on `main`.
+In-app updates use Sparkle (**Settings → General → Check for Updates**, or the app menu). The public feed is `https://muskometer.org/appcast.xml` once `docs/appcast.xml` is on `main` — until then, Check for Updates will not find a feed.
 
 ### Build from source
 

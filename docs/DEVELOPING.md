@@ -96,8 +96,8 @@ muskometer/
 ├── MuskometerTests/
 ├── scripts/
 │   ├── verify.sh         # CI-style checks
-│   ├── package-dmg.sh    # Unsigned DMG + zip (primary open-source path)
-│   └── release.sh        # Signed + notarized DMG/zip + Sparkle appcast
+│   ├── package-dmg.sh    # Unsigned DMG + zip (contributor fallback)
+│   └── release.sh        # Signed + notarized DMG/zip + Sparkle appcast (public ship path)
 ├── Config/               # Optional local signing overrides (gitignored)
 └── docs/                 # GitHub Pages site + documentation
 ```
@@ -137,9 +137,10 @@ Public releases use **`./scripts/release.sh`** (Developer ID + notarization + Sp
 `Muskometer/Muskometer.entitlements`:
 
 - `com.apple.security.app-sandbox` — enabled
-- `com.apple.security.network.client` — Yahoo + SEC only
+- `com.apple.security.network.client` — outbound HTTPS (Yahoo, SEC, Sparkle feed/enclosures)
+- `com.apple.security.temporary-exception.mach-lookup.global-name` — Sparkle installer XPC (`*-spks` / `*-spki`)
 
-No keychain, no file access beyond UserDefaults.
+No Keychain access entitlement, no arbitrary file access beyond UserDefaults.
 
 ## Useful commands
 

@@ -13,3 +13,7 @@ Config/Release.xcconfig
 *.dSYM.zip
 *.dSYM
 .venv-icons/
+# Local Sparkle CLI tools / exported EdDSA private keys (never commit)
+tools/Sparkle/
+*.sparkle-ed.key
+*-sparkle-ed.key

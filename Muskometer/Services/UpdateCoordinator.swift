@@ -32,6 +32,8 @@ final class UpdateCoordinator {
     private let defaults: UserDefaults
     private let notificationDeliverer: any UpdateNotificationDelivering
     private let githubChecker: any UpdateChecking
+    /// When set (production), Settings “Check for Updates” uses Sparkle. Tests leave this nil.
+    private let sparkleUpdater: (any SparkleUpdating)?
     private var scheduler: NSBackgroundActivityScheduler?
     private var isSchedulerActive = false
     private var checkTask: Task<Void, Never>?
@@ -46,15 +48,28 @@ final class UpdateCoordinator {
         settings: AppSettings,
         defaults: UserDefaults = .standard,
         notificationDeliverer: any UpdateNotificationDelivering = SystemUpdateNotificationDeliverer(),
-        githubChecker: any UpdateChecking = GitHubReleaseUpdateChecker()
+        githubChecker: any UpdateChecking = GitHubReleaseUpdateChecker(),
+        sparkleUpdater: (any SparkleUpdating)? = nil
     ) {
         self.settings = settings
         self.defaults = defaults
         self.notificationDeliverer = notificationDeliverer
         self.githubChecker = githubChecker
+        self.sparkleUpdater = sparkleUpdater
     }
 
+    var usesSparkle: Bool { sparkleUpdater != nil }
+
     func start() {
+        if let sparkleUpdater {
+            sparkleUpdater.start()
+            sparkleUpdater.automaticallyChecksForUpdates = settings.notifyOfAvailableUpdates
+            // Sparkle owns scheduled checks; keep GitHub notify path off when Sparkle is active.
+            stopGitHubScheduler()
+            notificationAuthorizationMessage = nil
+            return
+        }
+
         guard settings.notifyOfAvailableUpdates else {
             stop()
             return
@@ -76,14 +91,21 @@ final class UpdateCoordinator {
     }
 
     func stop() {
+        if let sparkleUpdater {
+            sparkleUpdater.automaticallyChecksForUpdates = false
+        }
+        stopGitHubScheduler()
+        notificationAuthorizationMessage = nil
+        isChecking = false
+    }
+
+    private func stopGitHubScheduler() {
         checkTask?.cancel()
         checkTask = nil
         checkGeneration += 1
         scheduler?.invalidate()
         scheduler = nil
         isSchedulerActive = false
-        notificationAuthorizationMessage = nil
-        isChecking = false
     }
 
     static func resetNotificationDebounce(defaults: UserDefaults = .standard) {
@@ -92,6 +114,15 @@ final class UpdateCoordinator {
     }
 
     func checkNow() {
+        if let sparkleUpdater {
+            lastCheckError = nil
+            manualCheckSummary = nil
+            availableUpdate = nil
+            sparkleUpdater.checkForUpdates()
+            lastCheckDate = .now
+            return
+        }
+
         checkTask?.cancel()
         checkTask = Task { [weak self] in
             await self?.performCheck(userInitiated: true)

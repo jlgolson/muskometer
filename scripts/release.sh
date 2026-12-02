@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Build a signed, distributable Muskometer release (DMG + zip).
+# Build a signed, notarized Muskometer release (DMG + zip + Sparkle appcast).
 #
 # Required for signing:
 #   APPLE_TEAM_ID          10-character Apple Developer Team ID
+#                          (auto-detected from Developer ID cert when unset)
 #
 # Optional:
 #   CODESIGN_IDENTITY      Default: "Developer ID Application"
@@ -14,14 +15,19 @@
 #   APPLE_APP_SPECIFIC_PASSWORD
 #   NOTARIZE=0             Force-skip notarization even if credentials are set
 #   SKIP_NOTARIZE=1        Alias for NOTARIZE=0
+#   SKIP_APPCAST=1         Skip Sparkle appcast generation
+#   SPARKLE_GENERATE_APPCAST  Path to Sparkle generate_appcast (auto-detected)
+#   SPARKLE_PRIVATE_KEY_FILE  Optional EdDSA private key file for generate_appcast
+#   DOWNLOAD_BASE_URL      Base URL for Sparkle enclosure URLs
+#                          Default: https://github.com/jlgolson/muskometer/releases/download/v<version>
 #
 # Usage:
-#   ./scripts/release.sh              # archive, export, package, notarize
+#   ./scripts/release.sh              # archive, export, package, notarize, appcast
 #   ./scripts/release.sh --preflight  # check Team ID + cert + notary creds only
 #
-# See docs/RELEASE.md for one-time Apple setup and GitHub Release upload steps.
+# See docs/RELEASE.md and the Project note docs/notarization-sparkle.md.
 # Never pass secrets on the command line; use env vars or Config/Release.xcconfig
-# (gitignored). Do not commit .p8 / .p12 / Team IDs into the repo.
+# (gitignored). Do not commit .p8 / .p12 / private EdDSA keys into the repo.
 
 set -euo pipefail
 
@@ -36,6 +42,7 @@ DERIVED_DATA="$BUILD_DIR/DerivedData"
 ARCHIVE_PATH="$BUILD_DIR/${APP_NAME}.xcarchive"
 EXPORT_DIR="$BUILD_DIR/export"
 EXPORT_PLIST="$BUILD_DIR/ExportOptions.plist"
+APPCAST_STAGING="$BUILD_DIR/sparkle-appcast"
 
 PREFLIGHT=0
 for arg in "$@"; do
@@ -44,7 +51,7 @@ for arg in "$@"; do
       PREFLIGHT=1
       ;;
     -h|--help)
-      sed -n '2,24p' "$0"
+      sed -n '2,32p' "$0"
       exit 0
       ;;
     *)
@@ -62,9 +69,32 @@ if [[ -z "$APPLE_TEAM_ID" && -f Config/Release.xcconfig ]]; then
   APPLE_TEAM_ID="$(grep -E '^DEVELOPMENT_TEAM\s*=' Config/Release.xcconfig | head -1 | sed 's/.*=\s*//' | tr -d '[:space:]')" || true
 fi
 
-if [[ -z "$APPLE_TEAM_ID" ]]; then
+# Auto-detect Team ID from an installed Developer ID Application certificate.
+# Subject may be slash-separated (/OU=…) or comma-separated (OU=…,).
+detect_team_id_from_cert() {
+  local subject
+  subject="$(security find-certificate -c "Developer ID Application" -p 2>/dev/null \
+    | openssl x509 -noout -subject 2>/dev/null || true)"
+  [[ -z "$subject" ]] && return 1
+  if [[ "$subject" == *"/OU="* ]]; then
+    printf '%s\n' "$subject" | tr '/' '\n' | sed -n 's/^OU=//p' | head -1
+  else
+    # e.g. subject=UID=…, CN=…, OU=Y3CW6K792Q, O=…
+    printf '%s\n' "$subject" | sed -n 's/.*[[:space:],]OU=\([^,/=]*\).*/\1/p' | head -1
+  fi
+}
+
+if [[ -z "$APPLE_TEAM_ID" || "$APPLE_TEAM_ID" == "YOUR_TEAM_ID_HERE" ]]; then
+  DETECTED_TEAM="$(detect_team_id_from_cert || true)"
+  if [[ -n "${DETECTED_TEAM:-}" ]]; then
+    APPLE_TEAM_ID="$DETECTED_TEAM"
+    echo "NOTE: Using Team ID from Developer ID certificate: $APPLE_TEAM_ID"
+  fi
+fi
+
+if [[ -z "$APPLE_TEAM_ID" || "$APPLE_TEAM_ID" == "YOUR_TEAM_ID_HERE" ]]; then
   cat >&2 <<'EOF'
-ERROR: APPLE_TEAM_ID is not set.
+ERROR: APPLE_TEAM_ID is not set and could not be read from a Developer ID certificate.
 
 Set your 10-character Team ID before running a release build:
   export APPLE_TEAM_ID=XXXXXXXXXX
@@ -105,6 +135,40 @@ notarization_status() {
   return 1
 }
 
+find_sparkle_tool() {
+  local name="$1"
+  local override_var="$2"
+  local override_path="${!override_var:-}"
+  if [[ -n "$override_path" && -x "$override_path" ]]; then
+    echo "$override_path"
+    return 0
+  fi
+  if command -v "$name" >/dev/null 2>&1; then
+    command -v "$name"
+    return 0
+  fi
+  local candidate
+  for candidate in \
+    "$ROOT/tools/Sparkle/bin/$name" \
+    /tmp/sparkle-tools/bin/"$name" \
+    /opt/homebrew/Caskroom/sparkle/*/bin/"$name"
+  do
+    if [[ -x "$candidate" ]]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+find_generate_appcast() {
+  find_sparkle_tool generate_appcast SPARKLE_GENERATE_APPCAST
+}
+
+find_generate_keys() {
+  find_sparkle_tool generate_keys SPARKLE_GENERATE_KEYS
+}
+
 MODE_LABEL="build"
 if [[ "$PREFLIGHT" == "1" ]]; then
   MODE_LABEL="preflight"
@@ -133,10 +197,24 @@ NOTARY_OK=$?
 set -e
 echo "Notarization: $NOTARY_MSG"
 
+set +e
+GENERATE_APPCAST_BIN="$(find_generate_appcast)"
+APPCAST_TOOL_OK=$?
+set -e
+if [[ $APPCAST_TOOL_OK -eq 0 ]]; then
+  echo "Sparkle generate_appcast: $GENERATE_APPCAST_BIN"
+else
+  echo "Sparkle generate_appcast: missing (release will still package; appcast step skipped)"
+fi
+
 if [[ "$PREFLIGHT" == "1" ]]; then
   echo ""
   if [[ $NOTARY_OK -ne 0 && "${NOTARIZE:-1}" != "0" && "${SKIP_NOTARIZE:-0}" != "1" ]]; then
     echo "Preflight OK for signing; notarization credentials not set (release will package but Gatekeeper may still warn until you notarize)."
+    echo "Smallest next step: create an App Store Connect API key, then:"
+    echo "  xcrun notarytool store-credentials \"muskometer-notary\" \\"
+    echo "    --key-id \"KEY_ID\" --issuer \"ISSUER_UUID\" --key \"/path/to/AuthKey_….p8\""
+    echo "  export NOTARY_PROFILE=muskometer-notary"
   else
     echo "Preflight OK — ready to run ./scripts/release.sh"
   fi
@@ -279,12 +357,106 @@ else
   echo "=== 5. Notarization skipped (NOTARIZE=0) ==="
 fi
 
+generate_sparkle_appcast() {
+  echo ""
+  echo "=== 6. Sparkle appcast ==="
+
+  if [[ "${SKIP_APPCAST:-0}" == "1" ]]; then
+    echo "SKIP: SKIP_APPCAST=1"
+    return 0
+  fi
+
+  set +e
+  local tool
+  tool="$(find_generate_appcast)"
+  local tool_ok=$?
+  set -e
+  if [[ $tool_ok -ne 0 ]]; then
+    echo "SKIP: generate_appcast not found."
+    echo "Download Sparkle 2.x release tools and set SPARKLE_GENERATE_APPCAST, or:"
+    echo "  mkdir -p tools/Sparkle && curl -L <Sparkle-*.tar.xz> | tar -xJ -C tools/Sparkle --strip-components=0"
+    return 0
+  fi
+
+  rm -rf "$APPCAST_STAGING"
+  mkdir -p "$APPCAST_STAGING"
+  # generate_appcast expects archives in a directory; use the notarized zip.
+  cp "$ZIP_PATH" "$APPCAST_STAGING/$ZIP_NAME"
+
+  local download_base="${DOWNLOAD_BASE_URL:-https://github.com/jlgolson/muskometer/releases/download/v${VERSION}}"
+  local appcast_args=(
+    --download-url-prefix "${download_base}/"
+  )
+
+  # Prefer an explicit key file. Keychain-only generate_appcast often omits
+  # sparkle:edSignature in non-interactive sessions; export to a temp file instead.
+  local key_file="${SPARKLE_PRIVATE_KEY_FILE:-}"
+  local temp_key=""
+  if [[ -n "$key_file" ]]; then
+    if [[ ! -f "$key_file" ]]; then
+      echo "ERROR: SPARKLE_PRIVATE_KEY_FILE not found: $key_file" >&2
+      return 1
+    fi
+  else
+    set +e
+    local keys_tool
+    keys_tool="$(find_generate_keys)"
+    local keys_ok=$?
+    set -e
+    if [[ $keys_ok -eq 0 ]]; then
+      temp_key="$(mktemp -t muskometer-sparkle-ed.XXXXXX)"
+      if "$keys_tool" --account "${SPARKLE_KEYCHAIN_ACCOUNT:-ed25519}" -x "$temp_key" >/dev/null; then
+        key_file="$temp_key"
+        echo "Exported Sparkle EdDSA private key from keychain for appcast signing."
+      else
+        rm -f "$temp_key"
+        temp_key=""
+        echo "WARNING: could not export EdDSA key; generate_appcast will try keychain directly."
+      fi
+    fi
+  fi
+
+  if [[ -n "$key_file" ]]; then
+    appcast_args+=(--ed-key-file "$key_file")
+  else
+    appcast_args+=(--account "${SPARKLE_KEYCHAIN_ACCOUNT:-ed25519}")
+  fi
+
+  # Write appcast into the staging dir (in-place), then copy to dist/.
+  "$tool" "${appcast_args[@]}" "$APPCAST_STAGING"
+  if [[ -n "$temp_key" ]]; then
+    rm -f "$temp_key"
+  fi
+
+  if [[ ! -f "$APPCAST_STAGING/appcast.xml" ]]; then
+    echo "ERROR: generate_appcast did not write appcast.xml" >&2
+    return 1
+  fi
+  if ! grep -q 'sparkle:edSignature=' "$APPCAST_STAGING/appcast.xml"; then
+    echo "ERROR: appcast is missing sparkle:edSignature (updates will fail verification)." >&2
+    echo "Export the EdDSA key and retry: generate_keys -x ~/muskometer-sparkle.pem" >&2
+    echo "Then: export SPARKLE_PRIVATE_KEY_FILE=~/muskometer-sparkle.pem" >&2
+    return 1
+  fi
+
+  cp "$APPCAST_STAGING/appcast.xml" "$DIST_DIR/appcast.xml"
+  echo "Created: $DIST_DIR/appcast.xml"
+  echo "Publish feed: copy dist/appcast.xml → docs/appcast.xml and push to main"
+  echo "  (GitHub Pages serves https://muskometer.org/appcast.xml)."
+  echo "Also attach $ZIP_NAME (and $DMG_NAME) to the GitHub Release for tag v${VERSION}."
+}
+
+generate_sparkle_appcast
+
 echo ""
 echo "=== Release complete ==="
 echo "Version: $VERSION ($BUILD_NUM)"
 echo "Artifacts:"
 echo "  $DMG_PATH"
 echo "  $ZIP_PATH"
+if [[ -f "$DIST_DIR/appcast.xml" ]]; then
+  echo "  $DIST_DIR/appcast.xml"
+fi
 echo ""
 echo "Next steps — GitHub Release (signed + notarized):"
 echo "  git tag v${VERSION} && git push origin v${VERSION}"
@@ -295,5 +467,6 @@ echo "    --title \"Muskometer ${VERSION}\" \\"
 echo "    --notes \"Signed + notarized DMG — double-click to install.\""
 echo "  Or open: https://github.com/jlgolson/muskometer/releases/new?tag=v${VERSION}"
 echo ""
+echo "Sparkle: after uploading the zip to the release, commit docs/appcast.xml from dist/appcast.xml."
 echo "Note: CI on v* tags still ships the unsigned package-dmg path by default."
 echo "Upload signed artifacts only when you intentionally replace or supplement that flow."

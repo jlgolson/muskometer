@@ -44,9 +44,9 @@ Or use the [New release](https://github.com/jlgolson/muskometer/releases/new) UI
 
 ---
 
-## Optional / future: signed + notarized DMG
+## Optional / preferred for Gatekeeper: signed + notarized DMG (+ Sparkle)
 
-When you have a **Developer ID Application** certificate and notarization credentials, end users get a normal double-click install. Use `scripts/release.sh` on your Mac — not required for the current unsigned release line.
+When you have a **Developer ID Application** certificate and notarization credentials, end users get a normal double-click install and in-app updates via Sparkle. Use `scripts/release.sh` on your Mac.
 
 The pipeline:
 
@@ -54,14 +54,16 @@ The pipeline:
 2. **Export** as `developer-id`
 3. Package **`dist/Muskometer-<version>.dmg`** (drag-to-Applications layout) and a **`.zip`** fallback
 4. **Notarize** with `xcrun notarytool` and staple the ticket (recommended)
-5. **Upload** to a GitHub Release tagged `v<version>` (manually — CI still ships unsigned by default)
+5. **Generate** `dist/appcast.xml` with Sparkle’s `generate_appcast` (EdDSA key in login keychain)
+6. **Upload** DMG/zip to a GitHub Release tagged `v<version>`, then publish the appcast to `docs/appcast.xml` (GitHub Pages → `https://muskometer.org/appcast.xml`)
 
 ### Preflight (no build)
 
-Checks Team ID resolution, Developer ID cert presence, and notarization credentials without archiving:
+Checks Team ID resolution (env, `Config/Release.xcconfig`, or auto-detect from Developer ID cert), cert presence, notarization credentials, and `generate_appcast` availability without archiving:
 
 ```bash
-export APPLE_TEAM_ID=AB12CD34EF   # or Config/Release.xcconfig
+# APPLE_TEAM_ID optional when a Developer ID cert is installed
+export NOTARY_PROFILE=muskometer-notary   # after notarytool store-credentials
 ./scripts/release.sh --preflight
 ```
 
@@ -70,9 +72,7 @@ Exit `0` means signing is ready. Missing notary creds still exits `0` with a war
 ### Full signed release
 
 ```bash
-export APPLE_TEAM_ID=AB12CD34EF
 export NOTARY_PROFILE=muskometer-notary   # after notarytool store-credentials
-
 ./scripts/release.sh
 ```
 
@@ -84,8 +84,17 @@ gh release create v0.1.7 \
   dist/Muskometer-0.1.7.zip \
   --title "Muskometer 0.1.7" \
   --notes "Signed + notarized DMG — double-click to install."
+
+# Publish Sparkle feed (GitHub Pages)
+cp dist/appcast.xml docs/appcast.xml
+git add docs/appcast.xml && git commit -m "Publish Sparkle appcast for 0.1.7" && git push
 ```
+
 If CI already created an unsigned release for the same tag, either attach signed assets alongside with clear notes, or use a distinct tag — do not silently replace CI checksums without updating the release body.
+
+### Sparkle keys (one-time)
+
+EdDSA keys live in the login keychain (`generate_keys` from the Sparkle release tools). The public key is embedded as `SUPublicEDKey` in `Muskometer/Resources/Info.plist`. The private key must never be committed. `generate_appcast` reads it from the keychain (or `SPARKLE_PRIVATE_KEY_FILE`).
 ### One-time Apple setup
 
 #### 1. Enroll in the Apple Developer Program

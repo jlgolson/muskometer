@@ -484,14 +484,17 @@ private struct UpdatesSettingsContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle("Notify of available updates", isOn: $settings.notifyOfAvailableUpdates)
-                .onChange(of: settings.notifyOfAvailableUpdates) { _, enabled in
-                    if enabled {
-                        coordinator.start()
-                    } else {
-                        coordinator.stop()
-                    }
+            Toggle(
+                coordinator.usesSparkle ? "Automatically check for updates" : "Notify of available updates",
+                isOn: $settings.notifyOfAvailableUpdates
+            )
+            .onChange(of: settings.notifyOfAvailableUpdates) { _, enabled in
+                if enabled {
+                    coordinator.start()
+                } else {
+                    coordinator.stop()
                 }
+            }
 
             if let message = coordinator.notificationAuthorizationMessage {
                 Text(message)
@@ -499,9 +502,13 @@ private struct UpdatesSettingsContent: View {
                     .foregroundStyle(.red)
             }
 
-            Text("Checks GitHub once per day when enabled. When an update is available, you get a notification and a link to download from the release page.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            Text(
+                coordinator.usesSparkle
+                    ? "Uses Sparkle to download and install signed updates from muskometer.org. Automatic checks run about once per day when enabled."
+                    : "Checks GitHub once per day when enabled. When an update is available, you get a notification and a link to download from the release page."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
 
             Button {
                 coordinator.checkNow()

@@ -96,8 +96,8 @@ muskometer/
 ├── MuskometerTests/
 ├── scripts/
 │   ├── verify.sh         # CI-style checks
-│   ├── package-dmg.sh    # Unsigned DMG + zip (primary release path)
-│   └── release.sh        # Signed DMG + notarization (optional)
+│   ├── package-dmg.sh    # Unsigned DMG + zip (primary open-source path)
+│   └── release.sh        # Signed + notarized DMG/zip + Sparkle appcast
 ├── Config/               # Optional local signing overrides (gitignored)
 └── docs/                 # GitHub Pages site + documentation
 ```

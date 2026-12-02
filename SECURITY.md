@@ -22,6 +22,7 @@ Muskometer is a read-only menu bar utility. It does not handle payments, account
 
 - `com.apple.security.app-sandbox`
 - `com.apple.security.network.client` (outbound HTTPS only)
+- `com.apple.security.temporary-exception.mach-lookup.global-name` for Sparkle’s installer XPC (`*-spks` / `*-spki`)
 
 Defined in `Muskometer/Muskometer.entitlements`.
 

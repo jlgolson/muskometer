@@ -6,6 +6,11 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 ## [Unreleased]
 
+### Added
+
+- **Developer ID + notarization release path** — `scripts/release.sh` auto-detects Team ID from the Developer ID cert, packages DMG/zip, notarizes with `notarytool` when credentials are present, and writes a Sparkle `appcast.xml`.
+- **Sparkle in-app updates** — Sparkle 2.10 via SPM; Settings / app menu “Check for Updates”; feed at `https://muskometer.org/appcast.xml`.
+
 ## [0.1.7] - 2026-09-10
 
 Restore the main popover's comparison and chart depth, and improve holdings, refresh, and notification reliability.

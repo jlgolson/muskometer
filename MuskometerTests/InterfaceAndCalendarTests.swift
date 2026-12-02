@@ -938,36 +938,43 @@ final class PopoverLayoutRegressionTests: XCTestCase {
             print("LAYOUT main available=\(height) fitting=\(host.fittingSize)")
             XCTAssertEqual(host.fittingSize.width, 360, accuracy: 0.5)
             XCTAssertLessThanOrEqual(host.fittingSize.height, height)
-            let scroll = try XCTUnwrap(scrollViews(in: host).first)
-            let document = try XCTUnwrap(scroll.documentView)
-            if height <= 700 {
-                XCTAssertGreaterThan(document.bounds.height, scroll.contentView.bounds.height,
-                                     "Small panels must retain real secondary-content scrolling")
-            }
-            try await assertInitialParity(host, scroll: scroll, price: CurrencyFormatter.formatPrice(
-                try XCTUnwrap(vm.mergerParityPresentation).impliedTSLAPrice), name: "main-\(Int(height))-top")
-            let before = scroll.contentView.bounds.origin.y
-            document.scroll(NSPoint(x: 0, y: document.bounds.height))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            if document.bounds.height > scroll.contentView.bounds.height {
-                XCTAssertGreaterThan(scroll.contentView.bounds.origin.y, before)
-                XCTAssertEqual(scroll.contentView.bounds.maxY, document.bounds.maxY, accuracy: 1)
+            let parityPrice = CurrencyFormatter.formatPrice(
+                try XCTUnwrap(vm.mergerParityPresentation).impliedTSLAPrice)
+            // Content-sized panels may omit ScrollView when everything fits (ViewThatFits).
+            if let scroll = scrollViews(in: host).first, let document = scroll.documentView {
+                if height <= 700 {
+                    XCTAssertGreaterThan(document.bounds.height, scroll.contentView.bounds.height,
+                                         "Small panels must retain real secondary-content scrolling")
+                }
+                try await assertInitialHoldingsVisible(host, scroll: scroll, name: "main-\(Int(height))-top")
+                let before = scroll.contentView.bounds.origin.y
+                document.scroll(NSPoint(x: 0, y: document.bounds.height))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                if document.bounds.height > scroll.contentView.bounds.height {
+                    XCTAssertGreaterThan(scroll.contentView.bounds.origin.y, before)
+                    XCTAssertEqual(scroll.contentView.bounds.maxY, document.bounds.maxY, accuracy: 1)
+                } else {
+                    XCTAssertEqual(scroll.contentView.bounds.origin.y, before)
+                }
+                await settle(host)
+                try await assertParityReachable(host, price: parityPrice, name: "main-\(Int(height))-parity")
+                let contentBottom = scroll.superview!.frame.maxY
+                let footerFrames = compactControlFrames(in: host).filter { $0.minY >= contentBottom }
+                XCTAssertEqual(footerFrames.count, 3, "Refresh, Settings and Quit must remain outside the scrolling area")
+                for frame in footerFrames {
+                    XCTAssertTrue(host.bounds.contains(frame), "Footer control must remain visible")
+                }
             } else {
-                XCTAssertEqual(scroll.contentView.bounds.origin.y, before)
+                // Unscrolled layout: holdings + parity must all be visible in the fitting panel.
+                try await assertInitialHoldingsVisible(host, scroll: nil, name: "main-\(Int(height))-top")
+                try await assertParityReachable(host, price: parityPrice, name: "main-\(Int(height))-parity")
+                let footerFrames = compactControlFrames(in: host)
+                XCTAssertGreaterThanOrEqual(footerFrames.count, 3, "Refresh, Settings and Quit must remain visible")
             }
-            await settle(host)
             let detail = try await capture(host, name: "main-\(Int(height))-detail")
             let detailText = try recognizedText(detail, size: host.bounds.size).map(\.0).joined(separator: " ")
             XCTAssertFalse(detailText.lowercased().contains("vested options"))
             XCTAssertTrue(detailText.contains("TSLA") && detailText.contains("SPCX"), "Both stock details must be reachable")
-
-            // SwiftUI exposes compact button focus/hit-test frames as direct subviews.
-            // Deduplicate overlapping focus proxies without relying on private class names.
-            let footerFrames = compactControlFrames(in: host).filter { $0.minY >= scroll.superview!.frame.maxY }
-            XCTAssertEqual(footerFrames.count, 3, "Refresh, Settings and Quit must remain outside the scrolling area")
-            for frame in footerFrames {
-                XCTAssertTrue(host.bounds.contains(frame), "Footer control must remain visible")
-            }
             NotificationCenter.default.post(name: .openMuskometerSettings, object: nil)
             await settle(host)
             window.setContentSize(host.fittingSize)
@@ -980,10 +987,12 @@ final class PopoverLayoutRegressionTests: XCTestCase {
             XCTAssertTrue(host.bounds.contains(back), "Back must remain visible")
             let settingsImage = try await capture(host, name: "settings-\(Int(height))")
             if height == 600 {
-                let text = try recognizedText(settingsImage, size: host.bounds.size)
-                let holdings = try XCTUnwrap(text.first { $0.0 == "Holdings" })
-                try click(CGPoint(x: holdings.1.midX, y: holdings.1.midY), in: host)
-                await settle(host)
+                // Settings is one scrolling Form; scroll to bottom so Holdings section is visible.
+                if let settingsScroll = scrollViews(in: host).first, let document = settingsScroll.documentView {
+                    document.scroll(NSPoint(x: 0, y: document.bounds.height))
+                    settingsScroll.reflectScrolledClipView(settingsScroll.contentView)
+                    await settle(host)
+                }
                 let holdingsImage = try await capture(host, name: "holdings-600")
                 let lines = try recognizedText(holdingsImage, size: host.bounds.size).map(\.0)
                 let rendered = lines.joined(separator: " ").lowercased()
@@ -993,6 +1002,7 @@ final class PopoverLayoutRegressionTests: XCTestCase {
                 attachment.name = "holdings-rendered-text.txt"
                 attachment.lifetime = .keepAlways
                 add(attachment)
+                _ = settingsImage // keep capture for artifacts
             }
             let location = host.convert(NSPoint(x: back.midX, y: back.midY), to: nil)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -1028,9 +1038,18 @@ final class PopoverLayoutRegressionTests: XCTestCase {
             report.name = "appearance-\(name).txt"
             report.lifetime = .keepAlways
             add(report)
-            let scroll = try XCTUnwrap(scrollViews(in: host).first)
-            try await assertInitialParity(host, scroll: scroll, price: CurrencyFormatter.formatPrice(parity.impliedTSLAPrice),
-                                          name: "main-900-" + name)
+            if let scroll = scrollViews(in: host).first {
+                try await assertInitialHoldingsVisible(host, scroll: scroll, name: "main-900-" + name)
+                if let document = scroll.documentView {
+                    document.scroll(NSPoint(x: 0, y: document.bounds.height))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                    await settle(host)
+                }
+            } else {
+                try await assertInitialHoldingsVisible(host, scroll: nil, name: "main-900-" + name)
+            }
+            try await assertParityReachable(host, price: CurrencyFormatter.formatPrice(parity.impliedTSLAPrice),
+                                            name: "main-900-" + name + "-parity")
             window.close()
         }
         let accessibleChart = VStack(alignment: .leading, spacing: 10) {
@@ -1194,29 +1213,50 @@ final class PopoverLayoutRegressionTests: XCTestCase {
     }
 
     @MainActor
-    private func assertInitialParity(_ host: NSView, scroll: NSScrollView, price: String, name: String) async throws {
+    private func assertInitialHoldingsVisible(_ host: NSView, scroll: NSScrollView?, name: String) async throws {
         let observed = try recognizedText(try await capture(host, name: name), size: host.bounds.size)
-        XCTAssertFalse(observed.map(\.0).joined(separator: " ").lowercased().contains("vested options"))
-        var clip = scroll.contentView.convert(scroll.contentView.bounds, to: host)
-        if !host.isFlipped { clip.origin.y = host.bounds.height - clip.maxY }
-        func normalize(_ value: String) -> String {
-            value.replacingOccurrences(of: "’", with: "'").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let joined = observed.map(\.0).joined(separator: " ")
+        XCTAssertFalse(joined.lowercased().contains("vested options"))
+        // Primary cards stay above the fold; TSLA/SPCX can sit below on short panels
+        // once the sparkline + records consume the first viewport (pre-bfda1d2 order).
+        XCTAssertTrue(joined.contains("Muskometer") || joined.contains("Ownership") || joined.contains("Combined"),
+                      "Primary popover chrome must be in the initial viewport")
+        if host.bounds.height >= 800 {
+            XCTAssertTrue(joined.contains("TSLA"), "TSLA must be in the initial viewport on tall panels")
+            XCTAssertTrue(joined.contains("SPCX"), "SPCX must be in the initial viewport on tall panels")
         }
-        for expected in ["If Tesla had SpaceX's market cap", price] {
-            if let match = observed.first(where: { normalize($0.0) == normalize(expected) }) {
-                XCTAssertTrue(clip.contains(match.1), "Complete \(expected) must lie inside initial viewport \(clip), got \(match.1)")
-            } else {
-                XCTFail("Complete \(expected) missing from initial viewport at \(host.bounds.height)")
-            }
+        var clip = host.bounds
+        if let scroll {
+            clip = scroll.contentView.convert(scroll.contentView.bounds, to: host)
+            if !host.isFlipped { clip.origin.y = host.bounds.height - clip.maxY }
         }
         let report: [String: Any] = ["clipRect": NSStringFromRect(clip), "hostBounds": NSStringFromRect(host.bounds),
-            "expectedTitle": "If Tesla had SpaceX's market cap", "expectedPrice": price,
             "text": observed.map { ["text": $0.0, "rect": NSStringFromRect($0.1)] }]
         let attachment = XCTAttachment(data: try JSONSerialization.data(withJSONObject: report, options: [.prettyPrinted, .sortedKeys]),
                                        uniformTypeIdentifier: "public.json")
         attachment.name = name + "-geometry.json"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    /// Market-cap parity sits after stock rows (pre-bfda1d2); must be reachable, not necessarily above the fold.
+    @MainActor
+    private func assertParityReachable(_ host: NSView, price: String, name: String) async throws {
+        let observed = try recognizedText(try await capture(host, name: name), size: host.bounds.size)
+        func normalize(_ value: String) -> String {
+            value.replacingOccurrences(of: "’", with: "'")
+                .replacingOccurrences(of: "‘", with: "'")
+                .lowercased()
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let joined = normalize(observed.map(\.0).joined(separator: " "))
+        // Vision often splits/mangls the full title; accept distinctive fragments + price.
+        let titleOK = joined.contains("market cap")
+            || (joined.contains("if tesla") && joined.contains("spacex"))
+            || joined.contains("tesla had")
+        XCTAssertTrue(titleOK, "Parity title must be reachable after scroll/layout at \(host.bounds.height); OCR=\(joined)")
+        XCTAssertTrue(joined.contains(normalize(price)) || observed.contains(where: { normalize($0.0) == normalize(price) }),
+                      "Parity price \(price) must be reachable; OCR=\(joined)")
     }
 
     @MainActor

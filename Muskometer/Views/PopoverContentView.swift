@@ -24,9 +24,12 @@ struct PopoverContentView: View {
         .padding(16)
         .frame(
             width: showingSettings ? 592 : 360,
-            height: showingSettings ? min(650, panelHeight) : panelHeight,
+            // Main panel sizes to content (pre-8567801); cap at panelHeight so short
+            // layouts do not force a full-screen empty ScrollView.
+            height: showingSettings ? min(650, panelHeight) : nil,
             alignment: .topLeading
         )
+        .frame(maxHeight: panelHeight)
         .onAppear {
             PopoverVisibility.isVisible = true
             showingSettings = false
@@ -45,6 +48,8 @@ struct PopoverContentView: View {
     private var mainPanel: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
+            // Unconstrained ScrollView sizes to its content (no scrollbar). When the
+            // outer frame hits maxHeight (panelHeight), the ScrollView compresses and scrolls.
             ScrollView(.vertical) {
                 content
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -120,15 +125,6 @@ struct PopoverContentView: View {
                 ownershipCard(snapshot)
                 combinedCard(snapshot)
 
-                if viewModel.settings.showMergerParityCard,
-                   let presentation = viewModel.mergerParityPresentation {
-                    MergerParityCardView(
-                        presentation: presentation,
-                        animateValues: true
-                    )
-                }
-
-
                 if hasDailyRecords {
                     DailyRecordsCardView(
                         bestRecord: viewModel.dailyRecordsSnapshot.bestRecord,
@@ -141,6 +137,15 @@ struct PopoverContentView: View {
                     StockRowView(
                         holding: holding,
                         possessiveName: viewModel.settings.selectedProfile.possessiveName,
+                        animateValues: true
+                    )
+                }
+
+                // Market-cap parity belongs after TSLA/SPCX rows (pre-bfda1d2 order).
+                if viewModel.settings.showMergerParityCard,
+                   let presentation = viewModel.mergerParityPresentation {
+                    MergerParityCardView(
+                        presentation: presentation,
                         animateValues: true
                     )
                 }

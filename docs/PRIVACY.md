@@ -41,7 +41,7 @@ These services receive standard request metadata (IP address, TLS handshake, etc
 
 ## App Sandbox
 
-When codesigned with entitlements (Xcode builds and optional Developer ID releases), Muskometer runs with **App Sandbox** enabled; entitlements are limited to sandboxing and outbound network client access. Public unsigned DMGs from `package-dmg.sh` do **not** embed those entitlements. See [SECURITY.md](../SECURITY.md) for the full policy.
+When codesigned with entitlements (Xcode builds and notarized Developer ID releases), Muskometer runs with **App Sandbox** enabled; entitlements are limited to sandboxing, outbound network client access, and Sparkle installer XPC lookup. The unsigned `package-dmg.sh` fallback does **not** embed those entitlements. See [SECURITY.md](../SECURITY.md) for the full policy.
 
 ## Children
 

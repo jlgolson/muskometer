@@ -12,11 +12,13 @@ A lightweight native macOS menu bar app that tracks Elon Musk's daily **paper ga
 
 ### Download
 
-1. **[GitHub Releases](https://github.com/jlgolson/muskometer/releases)** — download the latest `Muskometer-0.1.7.dmg` (or the newest release asset)
+1. **[GitHub Releases](https://github.com/jlgolson/muskometer/releases)** — download the latest `Muskometer-<version>.dmg`
 2. Open the DMG, drag **Muskometer** to **Applications**
-3. **First launch:** right-click **Muskometer** → **Open** → **Open** (unsigned build — macOS will trust it after that once)
+3. Open from Applications (Developer ID–signed and notarized — Gatekeeper should accept a normal double-click)
 
 Step-by-step help: **[docs/INSTALL.md](docs/INSTALL.md)**
+
+In-app updates use Sparkle (**Settings → Check for Updates**). The public feed is `https://muskometer.org/appcast.xml` once that file is on `main`.
 
 ### Build from source
 
@@ -62,7 +64,7 @@ No. Muskometer shows illustrative *paper gains* (share count × price change) fo
 Quotes auto-refresh only during the **regular US session** (9:30 AM–4:00 PM ET, or early close) using your Settings interval (60–120s, default 90s). Pre-market and post-market are treated as closed. Overnight and on weekends the app sleeps until the next regular open, then refreshes immediately when the session starts; the label shows the last regular close until then (use **Refresh** or **⌘R** to update manually).
 
 **What data does the app collect?**  
-Nothing leaves your Mac except HTTPS requests to Yahoo Finance and SEC EDGAR for public market data, plus optional GitHub Releases API checks when update notify is enabled. Preferences stay in UserDefaults. See **[docs/PRIVACY.md](docs/PRIVACY.md)**.
+Nothing leaves your Mac except HTTPS requests to Yahoo Finance and SEC EDGAR for public market data, plus optional update checks (Sparkle appcast / GitHub Releases). Preferences stay in UserDefaults. See **[docs/PRIVACY.md](docs/PRIVACY.md)**.
 
 ## Documentation
 

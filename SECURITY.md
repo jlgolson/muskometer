@@ -26,11 +26,11 @@ Muskometer is a read-only menu bar utility. It does not handle payments, account
 
 Defined in `Muskometer/Muskometer.entitlements`.
 
-### Unsigned open-source DMG (current public path)
+### Public GitHub Releases
 
-Public artifacts from `scripts/package-dmg.sh` are built with `CODE_SIGNING_ALLOWED=NO` so no Apple Developer Program membership is required. That path does **not** embed the entitlements file: the shipped `.app` is **not App Sandboxed**.
+Shipped DMGs from `scripts/release.sh` are **Developer ID–signed and notarized** and embed the sandbox entitlements above.
 
-This is an intentional Gatekeeper / unsigned-distribution tradeoff, not a claim of sandbox enforcement on unsigned builds. Prefer building from source in Xcode (or a signed Developer ID release) when you want sandbox protections. See [docs/RELEASE.md](docs/RELEASE.md).
+`scripts/package-dmg.sh` remains an **unsigned** contributor fallback (`CODE_SIGNING_ALLOWED=NO`, no embedded entitlements / not sandboxed). Do not describe that path as the public Gatekeeper-clean install. See [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Reporting a vulnerability
 

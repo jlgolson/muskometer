@@ -126,10 +126,10 @@ cp Config/Release.xcconfig.example Config/Release.xcconfig
 
 ### Distribution (maintainers)
 
-Public releases use the **unsigned** `./scripts/package-dmg.sh` path (no Apple Developer account). Signed, notarized builds via `release.sh` are optional — see **[RELEASE.md](RELEASE.md)**.
+Public releases use **`./scripts/release.sh`** (Developer ID + notarization + Sparkle appcast). `./scripts/package-dmg.sh` remains an unsigned fallback for contributors without Apple signing credentials — see **[RELEASE.md](RELEASE.md)**.
 
 ```bash
-./scripts/package-dmg.sh
+./scripts/release.sh --preflight   # then ./scripts/release.sh
 ```
 
 ## Entitlements

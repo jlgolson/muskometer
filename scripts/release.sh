@@ -502,25 +502,29 @@ generate_sparkle_appcast() {
 
 generate_sparkle_appcast
 
+NOTES_PATH="$DIST_DIR/release-notes.md"
+"$ROOT/scripts/release-notes.sh" "$VERSION" "$DMG_PATH" "$ZIP_PATH" > "$NOTES_PATH"
+
 echo ""
 echo "=== Release complete ==="
 echo "Version: $VERSION ($BUILD_NUM)"
 echo "Artifacts:"
 echo "  $DMG_PATH"
 echo "  $ZIP_PATH"
+echo "  $NOTES_PATH"
 if [[ -f "$DIST_DIR/appcast.xml" ]]; then
   echo "  $DIST_DIR/appcast.xml"
 fi
 echo ""
-echo "Next steps — GitHub Release (signed + notarized):"
+echo "Next steps — GitHub Release (user-facing notes from dist/release-notes.md):"
 echo "  git tag v${VERSION} && git push origin v${VERSION}"
 echo "  gh release create v${VERSION} \\"
 echo "    dist/${DMG_NAME} \\"
 echo "    dist/${ZIP_NAME} \\"
 echo "    --title \"Muskometer ${VERSION}\" \\"
-echo "    --notes \"Signed + notarized DMG — double-click to install.\""
+echo "    --notes-file dist/release-notes.md"
+echo "  Or edit in place: gh release edit v${VERSION} --notes-file dist/release-notes.md"
 echo "  Or open: https://github.com/jlgolson/muskometer/releases/new?tag=v${VERSION}"
 echo ""
 echo "Sparkle: after uploading the zip to the release, commit docs/appcast.xml from dist/appcast.xml."
-echo "Note: CI on v* tags still ships the unsigned package-dmg path by default."
-echo "Upload signed artifacts only when you intentionally replace or supplement that flow."
+echo "Note: CI on v* tags still runs package-dmg.sh by default; upload signed artifacts when replacing that flow."

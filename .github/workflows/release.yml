@@ -1,10 +1,7 @@
-# Build and publish an unsigned Muskometer release when a version tag is pushed.
+# Build and publish a Muskometer GitHub Release when a version tag is pushed.
 #
-# No Apple Developer Program secrets required. Recipients must right-click → Open
-# on first launch (Gatekeeper). See docs/INSTALL.md.
-#
-# For signed + notarized releases, maintainers with a Developer ID certificate
-# can use scripts/release.sh locally — see docs/RELEASE.md.
+# Maintainer packaging details: docs/RELEASE.md and scripts/release.sh.
+# User-facing release body comes from scripts/release-notes.sh (no process jargon).
 
 name: Release
 
@@ -30,28 +27,11 @@ jobs:
       - name: Write release notes with checksums
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          # Extract only the ## [VERSION] section from CHANGELOG.md
-          # (from that heading until the next ## [ heading or EOF).
-          NOTES=$(awk -v ver="$VERSION" '
-            $0 ~ "^## \\[" ver "\\]" { found=1; print; next }
-            found && /^## \[/ { exit }
-            found { print }
-          ' CHANGELOG.md)
-          if [ -z "$NOTES" ]; then
-            NOTES="See CHANGELOG.md"
-          fi
-          {
-            echo "Muskometer ${VERSION} — unsigned macOS menu bar app."
-            echo ""
-            echo "First launch: right-click **Muskometer** → **Open** → **Open**."
-            echo ""
-            printf '%s\n' "$NOTES"
-            echo ""
-            echo "**Checksums (SHA-256)**"
-            echo '```'
-            shasum -a 256 dist/Muskometer-"${VERSION}".dmg dist/Muskometer-"${VERSION}".zip
-            echo '```'
-          } > /tmp/release-notes.md
+          chmod +x ./scripts/release-notes.sh
+          ./scripts/release-notes.sh "$VERSION" \
+            "dist/Muskometer-${VERSION}.dmg" \
+            "dist/Muskometer-${VERSION}.zip" \
+            > /tmp/release-notes.md
           cat /tmp/release-notes.md
 
       - name: Upload to GitHub Release

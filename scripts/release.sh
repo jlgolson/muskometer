@@ -61,12 +61,60 @@ for arg in "$@"; do
   esac
 done
 
-CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-Developer ID Application}"
+# Prefer a full identity string (matches APDesk / codesign). Short name also works
+# once we resolve it below.
+CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
 APPLE_TEAM_ID="${APPLE_TEAM_ID:-${DEVELOPMENT_TEAM:-}}"
 
-# Load team ID from local xcconfig if env not set.
-if [[ -z "$APPLE_TEAM_ID" && -f Config/Release.xcconfig ]]; then
-  APPLE_TEAM_ID="$(grep -E '^DEVELOPMENT_TEAM\s*=' Config/Release.xcconfig | head -1 | sed 's/.*=\s*//' | tr -d '[:space:]')" || true
+resolve_developer_id_identity() {
+  local wanted="${1:-Developer ID Application}"
+  # If caller already passed a full identity, keep it.
+  if [[ "$wanted" == Developer\ ID\ Application:* ]]; then
+    echo "$wanted"
+    return 0
+  fi
+  security find-identity -v -p codesigning 2>/dev/null \
+    | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' \
+    | head -1
+}
+
+if [[ -z "$CODESIGN_IDENTITY" ]]; then
+  CODESIGN_IDENTITY="$(resolve_developer_id_identity || true)"
+fi
+if [[ -z "$CODESIGN_IDENTITY" ]]; then
+  CODESIGN_IDENTITY="Developer ID Application"
+fi
+
+# Load team ID / notary profile from local xcconfig if env not set.
+if [[ -f Config/Release.xcconfig ]]; then
+  if [[ -z "$APPLE_TEAM_ID" ]]; then
+    APPLE_TEAM_ID="$(grep -E '^DEVELOPMENT_TEAM\s*=' Config/Release.xcconfig | head -1 | sed 's/.*=\s*//' | tr -d '[:space:]')" || true
+  fi
+  if [[ -z "${NOTARY_PROFILE:-}" ]]; then
+    NOTARY_PROFILE="$(grep -E '^NOTARY_PROFILE\s*=' Config/Release.xcconfig | head -1 | sed 's/.*=\s*//' | tr -d '[:space:]')" || true
+    [[ -n "${NOTARY_PROFILE:-}" ]] && export NOTARY_PROFILE
+  fi
+fi
+
+# Reuse an existing notarytool Keychain profile when NOTARY_PROFILE is unset.
+# APDesk is the known working profile on this maintainer Mac (same Team ID).
+detect_notary_profile() {
+  local p
+  for p in ${NOTARY_PROFILE_CANDIDATES:-APDesk muskometer-notary}; do
+    if xcrun notarytool history --keychain-profile "$p" >/dev/null 2>&1; then
+      echo "$p"
+      return 0
+    fi
+  done
+  return 1
+}
+
+if [[ -z "${NOTARY_PROFILE:-}" ]]; then
+  DETECTED_PROFILE="$(detect_notary_profile || true)"
+  if [[ -n "${DETECTED_PROFILE:-}" ]]; then
+    export NOTARY_PROFILE="$DETECTED_PROFILE"
+    echo "NOTE: Using existing notarytool profile: $NOTARY_PROFILE"
+  fi
 fi
 
 # Auto-detect Team ID from an installed Developer ID Application certificate.
@@ -226,13 +274,17 @@ echo ""
 rm -rf "$DERIVED_DATA" "$ARCHIVE_PATH" "$EXPORT_DIR"
 mkdir -p "$DIST_DIR"
 
+# Manual + Developer ID Application avoids the Automatic/Developer-ID conflict
+# ("automatically signed for development, but a conflicting code signing identity
+# Developer ID Application has been manually specified").
 XCODE_ARGS=(
   -scheme "$SCHEME"
   -configuration Release
   -derivedDataPath "$DERIVED_DATA"
+  -destination "platform=macOS,arch=arm64,name=My Mac"
   DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
   CODE_SIGN_IDENTITY="$CODESIGN_IDENTITY"
-  CODE_SIGN_STYLE=Automatic
+  CODE_SIGN_STYLE=Manual
 )
 
 if [[ -f Config/Release.xcconfig ]]; then
@@ -259,7 +311,9 @@ cat >"$EXPORT_PLIST" <<PLIST
   <key>teamID</key>
   <string>${APPLE_TEAM_ID}</string>
   <key>signingStyle</key>
-  <string>automatic</string>
+  <string>manual</string>
+  <key>signingCertificate</key>
+  <string>Developer ID Application</string>
 </dict>
 </plist>
 PLIST

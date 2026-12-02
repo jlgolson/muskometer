@@ -10,7 +10,7 @@ Thanks for poking around the code. This is a small SwiftUI menu bar app — easy
 
 ## Liquid Glass
 
-Muskometer targets **macOS 26**. Popover/Settings **content cards** use `MuskometerGlass`: `Color(nsColor: .controlBackgroundColor).opacity(0.72)` (v0.1.5 used 0.55; raised for contrast) — not ultra-clear Liquid Glass on every card, not fully opaque share-card fills. Rebuild with the macOS 26 SDK for system bars/controls.
+Muskometer targets **macOS 26**. Popover/Settings **content cards** use `MuskometerGlass`: `Color(nsColor: .controlBackgroundColor).opacity(0.80)` (v0.1.5 used 0.55; raised for contrast) — not ultra-clear Liquid Glass on every card, not fully opaque share-card fills. Rebuild with the macOS 26 SDK for system bars/controls.
 
 App icons ship as full-bleed PNGs (system applies the squircle + specular edge treatment). For a full layered Liquid Glass icon (Default / Dark / Clear / Tinted), author an Icon Composer `.icon` from [Apple Design Resources](https://developer.apple.com/design/resources/) and add it to the Xcode target — step-by-step in `design/README.md`. PNG `AppIcon.appiconset` remains the shipping path until a `.icon` is committed.
 

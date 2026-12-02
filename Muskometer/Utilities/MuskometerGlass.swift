@@ -2,19 +2,20 @@ import SwiftUI
 
 /// Shared card surfaces for Muskometer popover and Settings.
 ///
-/// Exact **v0.1.5** recipe: `controlBackgroundColor` at **0.55** opacity in a
-/// continuous rounded rect — translucent enough to read as material, opaque
-/// enough for card-vs-chrome contrast. Not ultra-clear Liquid Glass, not a
-/// fully opaque ShareCardView fill.
+/// Card fill: `controlBackgroundColor` at **0.72** opacity — same material as
+/// v0.1.5 (0.55) but dialed less transparent per Jordan. Not ultra-clear Liquid
+/// Glass, not a fully opaque ShareCardView fill.
 enum MuskometerGlass {
     static let cardCornerRadius: CGFloat = 12
     static let compactCornerRadius: CGFloat = 10
     /// Spacing between stacked cards.
     static let containerSpacing: CGFloat = 14
 
-    /// v0.1.5 card fill (`StockRowView` / ownership / Settings grouped cards).
+    /// Card fill opacity (v0.1.5 was 0.55; raised for stronger card-vs-chrome separation).
+    static let cardFillOpacity: CGFloat = 0.72
+
     static var cardFill: Color {
-        Color(nsColor: .controlBackgroundColor).opacity(0.55)
+        Color(nsColor: .controlBackgroundColor).opacity(cardFillOpacity)
     }
 }
 

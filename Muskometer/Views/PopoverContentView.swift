@@ -306,7 +306,7 @@ struct PopoverContentView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // v0.1.5 material (controlBackgroundColor @ 0.55) — same as other cards.
+        // Same material as other cards (controlBackgroundColor @ MuskometerGlass.cardFillOpacity).
         // Accent wash was dropped in 45ae289 (solid blue in MenuBarExtra).
         .muskometerGlassCard()
     }

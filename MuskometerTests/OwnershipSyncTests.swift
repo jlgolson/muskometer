@@ -1051,6 +1051,14 @@ final class OwnershipReconciliationTests: XCTestCase {
         XCTAssertEqual(result, ["TSLA": 1_110_172_677, "SPCX": 5_116_475_230])
     }
 
+    func testTSLAFilingWithUndatedTrustHoldingStillAppliesDirectUpdate() async throws {
+        // Mirror the live Form 4 shape: dated direct transaction + undated trust holding.
+        let direct = row("700000000", title: "Common Stock", nature: "")
+        let trust = row("413152109", title: "Common Stock", nature: "By Trust", date: nil, kind: "nonDerivativeHolding")
+        let result = try await sync([Filing(xml(direct + trust, symbol: "TSLA"))])
+        XCTAssertEqual(result, ["TSLA": 1_113_152_109, "SPCX": 5_116_475_230])
+    }
+
     func testLateHistoricalAmendmentCannotReplaceNewerBalance() async throws {
         let amendment = Filing(xml(row("800000000", date: "2026-06-20"), original: "2026-06-21"), form: "4/A", filed: "2026-07-03")
         let newer = Filing(xml(row("842091570")), filed: "2026-06-26")

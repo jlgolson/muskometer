@@ -4,14 +4,14 @@ Muskometer tracks Musk's paper gains on **TSLA** and **SPCX** using SEC-reported
 
 ## Share counts
 
-Share counts come from Elon Musk's **SEC Form 4** filings. The app checks EDGAR once per day and reconstructs each ticker from verified baseline buckets plus later dated Form 4/4A observations, scanning back through both anchors. Defaults below are **what he holds** on Form 4 — direct common plus trust/indirect common (including restricted awards reported on the Form 4). This is **not** the 13d-3 beneficial / proxy table, and it is **not** limited to freely sellable shares.
+Share counts come from Elon Musk's **SEC Form 4** filings. The app checks EDGAR once per day and reconstructs each ticker from verified baseline buckets plus later dated Form 4/4A observations, scanning back through both anchors. Defaults below are **Form 4 beneficial ownership he controls and reports** — direct common plus trust/indirect common (including restricted awards on the Form 4). This can differ from the Schedule 13G / DEF 14A beneficial table, and it is **not** limited to freely sellable shares.
 
 | Ticker | Default (until SEC sync) | How it's derived |
 |--------|--------------------------|------------------|
 | **TSLA** | 1,123,324,786 | Form 4 `0001104659-26-075213` (period 2026-06-16): last direct (`D`) common **710,172,677** + trust (`I` By Trust) **413,152,109** |
 | **SPCX** | 5,116,475,230 | Form 4 `0001628280-26-044069`: last-row-wins Class A+B tables **4,766,475,230** + vested option underlying **350,000,000** |
 
-**TSLA aggregation** — Tesla Form 4 common stock only (direct and trust/indirect buckets). Derivative rows (options) are ignored. Direct restricted CEO awards reported in the Form 4 post-transaction amount are included; the trust holding is included. The Schedule 13G / DEF 14A beneficial table (**699,580,882**) excludes the 2025 CEO Performance Award and is **not** the app metric.
+**TSLA aggregation** — Tesla Form 4 common stock he reports as beneficially owned: direct and trust/indirect buckets. Derivative rows (options) are ignored. Undated trust holding rows are treated as of the filing date. Direct restricted CEO awards in the Form 4 post-transaction amount are included. The Schedule 13G / DEF 14A table (**699,580,882**) excludes the 2025 CEO Performance Award and is **not** the app metric.
 
 **SPCX aggregation** — SpaceX filings split holdings across Class A, Class B, preferred series, trusts, and derivative tables. Muskometer:
 

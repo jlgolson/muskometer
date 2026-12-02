@@ -8,9 +8,9 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 ### Changed
 
-- **TSLA ownership** — Form 4 default is now direct + trust/indirect common **1,123,324,786** (was last-direct-only 710,172,677). Parser keeps trust holdings; derivatives still ignored. Prior fingerprints `699,580,882` and `710,172,677` remigrate on load.
+- **TSLA ownership** — Form 4 default is now direct + trust/indirect common **1,123,324,786** (was last-direct-only 710,172,677): beneficial ownership he controls and reports on Form 4. Parser keeps trust holdings; undated trust rows use the filing date; derivatives still ignored. Prior fingerprints `699,580,882` and `710,172,677` remigrate on load.
 - **Issuer outstanding defaults** — TSLA **3,952,757,946** and SPCX **13,581,063,709** (as of 2026-10-15). Prior Q2 / cover+Cursor fingerprints remigrate on load.
-- **Docs / Settings** — ownership described as what Musk holds on Form 4 (including trusts), not “sellable.”
+- **Docs / Settings** — ownership described as Form 4 beneficial ownership (including trusts), not “sellable.”
 
 ## [0.1.8] - 2026-12-02
 

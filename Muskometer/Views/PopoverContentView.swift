@@ -25,7 +25,6 @@ struct PopoverContentView: View {
             }
         }
         .padding(16)
-        .background(MuskometerGlass.chromeFill)
         .frame(
             width: showingSettings ? 592 : 360,
             // Production main panel: height nil (pre-8567801) so content hugs —
@@ -307,7 +306,8 @@ struct PopoverContentView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Opaque elevated fill (ShareCardView / Copy Image contrast) — not clear glass.
+        // v0.1.5 material (controlBackgroundColor @ 0.55) — same as other cards.
+        // Accent wash was dropped in 45ae289 (solid blue in MenuBarExtra).
         .muskometerGlassCard()
     }
 

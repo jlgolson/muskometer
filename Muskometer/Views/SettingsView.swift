@@ -10,6 +10,7 @@ struct SettingsView: View {
     private let embeddedInPopover: Bool
     private let availableHeight: CGFloat?
 
+    @State private var selectedTab: SettingsTab = .general
     @State private var refreshInterval: Double
     @State private var shareTexts: [String: String] = [:]
     @State private var shareErrors: [String: String] = [:]
@@ -28,18 +29,22 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
 
-            // HIG: one scrolling Form with named Sections — five segmented titles
-            // ellipsize to "…" at this popover width. System grouped Form follows
-            // appearance (no custom glass/dark card palette).
-            Form {
-                Section("General") { generalTab }
-                Section("Sharing") { sharingTab }
-                Section("Alerts") { alertsTab }
-                Section("Menu Bar") { menuBarTab }
-                Section("Holdings") { holdingsTab }
+            // Five full titles do not fit a segmented control at this width (truncates
+            // to "…"). HIG: use a menu picker for section switching in a compact pane.
+            Picker("Settings section", selection: $selectedTab) {
+                ForEach(SettingsTab.allCases) { tab in
+                    Text(tab.title).tag(tab)
+                }
             }
-            .formStyle(.grouped)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .accessibilityLabel("Settings section")
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            tabContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(selectedTab.title)
 
             footer
         }
@@ -79,6 +84,35 @@ struct SettingsView: View {
         } message: {
             Text("This clears share counts, alerts, daily records, sparkline samples, milestones, and other preferences for the current person.")
         }
+    }
+
+    @ViewBuilder
+    private var tabContent: some View {
+        // Prefer a non-scrolling page when the section fits the pane — avoids a
+        // needless scrollbar on General (and other short tabs). Scroll only when
+        // ViewThatFits cannot place the page in the available height.
+        ViewThatFits(in: .vertical) {
+            tabPage
+            ScrollView(.vertical) {
+                tabPage
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var tabPage: some View {
+        Group {
+            switch selectedTab {
+            case .general: generalTab
+            case .sharing: sharingTab
+            case .alerts: alertsTab
+            case .menuBar: menuBarTab
+            case .holdings: holdingsTab
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .padding(.bottom, 8)
     }
 
     private var header: some View {
@@ -131,52 +165,72 @@ struct SettingsView: View {
 
     // MARK: - Tabs
 
-    @ViewBuilder
     private var generalTab: some View {
-        Toggle("Launch at login", isOn: $settings.launchAtLogin)
-        Text("Start Muskometer automatically when you sign in to this Mac.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-        if let error = settings.launchAtLoginError {
-            Text(error)
+        VStack(alignment: .leading, spacing: 14) {
+            groupedCard {
+                Toggle("Launch at login", isOn: $settings.launchAtLogin)
+
+                Text("Start Muskometer automatically when you sign in to this Mac.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if let error = settings.launchAtLoginError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+            }
+
+            groupedCard {
+                Text("Refresh interval: \(Int(refreshInterval)) seconds")
+                    .font(.body)
+
+                Slider(value: $refreshInterval, in: 60...120, step: 5)
+                    .accessibilityLabel("Refresh interval")
+                    .onChange(of: refreshInterval) { _, newValue in
+                        settings.refreshIntervalSeconds = newValue
+                    }
+
+                Text("Stock prices refresh automatically during regular US trading hours (9:30 AM–4:00 PM ET).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            groupedCard {
+                Toggle("Show market-cap parity card", isOn: $settings.showMergerParityCard)
+
+                Text("When on, the popover shows implied TSLA $/share if Tesla’s market cap matched SpaceX’s.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            updatesSection
+
+            groupedCard {
+                HStack(spacing: 12) {
+                    Link("muskometer.org", destination: AppURLs.website)
+                    Link("GitHub", destination: AppURLs.github)
+                    Link("info@muskometer.org", destination: AppURLs.contact)
+                }
                 .font(.caption)
-                .foregroundStyle(.red)
-        }
-
-        Text("Refresh interval: \(Int(refreshInterval)) seconds")
-        Slider(value: $refreshInterval, in: 60...120, step: 5)
-            .accessibilityLabel("Refresh interval")
-            .onChange(of: refreshInterval) { _, newValue in
-                settings.refreshIntervalSeconds = newValue
             }
-        Text("Stock prices refresh automatically during regular US trading hours (9:30 AM–4:00 PM ET).")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        }
+    }
 
-        Toggle("Show market-cap parity card", isOn: $settings.showMergerParityCard)
-        Text("When on, the popover shows implied TSLA $/share if Tesla’s market cap matched SpaceX’s.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
+    @ViewBuilder
+    private var updatesSection: some View {
         if let viewModel {
-            UpdatesSettingsContent(
-                settings: settings,
-                coordinator: viewModel.updateCoordinator
-            )
-        }
-
-        LabeledContent("Links") {
-            HStack(spacing: 12) {
-                Link("muskometer.org", destination: AppURLs.website)
-                Link("GitHub", destination: AppURLs.github)
-                Link("info@muskometer.org", destination: AppURLs.contact)
+            groupedCard {
+                UpdatesSettingsContent(
+                    settings: settings,
+                    coordinator: viewModel.updateCoordinator
+                )
             }
-            .font(.caption)
         }
     }
 
     private var sharingTab: some View {
-        Group {
+        groupedCard {
             Picker("Copy format", selection: $settings.shareFormat) {
                 ForEach(ShareFormat.allCases) { format in
                     Text(format.label).tag(format)
@@ -194,46 +248,65 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder
     private var alertsTab: some View {
-        Text("macOS notification permission is required (System Settings → Notifications → Muskometer).")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        groupedCard {
+            Text("macOS notification permission is required (System Settings → Notifications → Muskometer).")
+                .font(.caption)
+                .foregroundStyle(.secondary)
 
-        if let viewModel {
+            if let viewModel {
             Text("Alert when combined paper gain crosses a threshold during market hours.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            ForEach(GainNotificationThreshold.presets.filter(\.isGainThreshold)) { threshold in
-                notificationToggle(threshold, viewModel: viewModel)
-            }
-            ForEach(GainNotificationThreshold.presets.filter { !$0.isGainThreshold }) { threshold in
-                notificationToggle(threshold, viewModel: viewModel)
-            }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Gains")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
 
-            if let message = viewModel.notificationAuthorizationMessage {
-                Text(message)
+                    ForEach(GainNotificationThreshold.presets.filter(\.isGainThreshold)) { threshold in
+                        notificationToggle(threshold, viewModel: viewModel)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Losses")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+
+                    ForEach(GainNotificationThreshold.presets.filter { !$0.isGainThreshold }) { threshold in
+                        notificationToggle(threshold, viewModel: viewModel)
+                    }
+                }
+
+                if let message = viewModel.notificationAuthorizationMessage {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
+                Toggle("Day-close summary", isOn: Binding(
+                    get: { settings.notifyDayCloseSummary },
+                    set: { viewModel.setNotifyDayCloseSummaryEnabled($0) }
+                ))
+                Text("Once per trading day after the close, summarize combined paper P&L (high / low). Off by default.")
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Open settings from the menu bar popover to configure gain alerts.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-
-            Toggle("Day-close summary", isOn: Binding(
-                get: { settings.notifyDayCloseSummary },
-                set: { viewModel.setNotifyDayCloseSummaryEnabled($0) }
-            ))
-            Text("Once per trading day after the close, summarize combined paper P&L (high / low). Off by default.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        } else {
-            Text("Open settings from the menu bar popover to configure gain alerts.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        }
+        .onAppear {
+            // Re-show denied hint when opening Alerts with thresholds already enabled.
+            viewModel?.refreshNotificationAuthorizationMessageIfNeeded()
         }
     }
 
     private var menuBarTab: some View {
-        Group {
+        groupedCard {
             Picker("Display", selection: $settings.menuBarDisplayMode) {
                 ForEach(MenuBarDisplayMode.allCases) { mode in
                     Text(mode.label).tag(mode)
@@ -249,72 +322,81 @@ struct SettingsView: View {
         }
     }
 
-    @ViewBuilder
     private var holdingsTab: some View {
-        Text("Form 4 common stock and vested options only; performance RSUs excluded until milestones.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-        if let lastSync = settings.lastHoldingsSyncDate {
-            Text("Last SEC sync: \(lastSync.formatted(date: .abbreviated, time: .shortened))")
+        groupedCard {
+            Text("Form 4 common stock and vested options only; performance RSUs excluded until milestones.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-        } else {
-            Text("Not yet synced from SEC.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
 
-        if let source = settings.holdingsSyncSource {
-            Text(source)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-
-        if let viewModel {
-            Button {
-                Task {
-                    await viewModel.syncHoldingsFromSEC()
-                    // SEC updates AppSettings share counts, not local @State.
-                    // Refresh fields so finish/disappear cannot rewrite pre-sync values.
-                    syncTextFieldsFromSettings()
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    if viewModel.isSyncingHoldings {
-                        ProgressView().controlSize(.small)
-                    }
-                    Text("Sync from SEC now")
-                }
-            }
-            .disabled(viewModel.isSyncingHoldings)
-
-            if let message = viewModel.holdingsSyncMessage {
-                Text(message)
+            if let lastSync = settings.lastHoldingsSyncDate {
+                Text("Last SEC sync: \(lastSync.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Not yet synced from SEC.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-        }
 
-        Text("Form 4 ownership syncs daily; issuer outstanding is best-effort on the same cadence (companyfacts — SPCX often stays on the cover/Cursor default). Prices refresh separately.")
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-        Text("Outstanding: TSLA \(settings.outstandingProvenanceCaption(for: "TSLA")) · SPCX \(settings.outstandingProvenanceCaption(for: "SPCX"))")
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-
-        ForEach(settings.selectedProfile.holdingSpecs) { spec in
-            TextField("\(spec.symbol) shares (override)", text: shareTextBinding(for: spec.symbol))
-                .onSubmit { applyShareCounts() }
-            if let error = shareErrors[spec.symbol] {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+            if let source = settings.holdingsSyncSource {
+                Text(source)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
-        }
 
-        resetSection
+            if let viewModel {
+                Button {
+                    Task {
+                        await viewModel.syncHoldingsFromSEC()
+                        // SEC updates AppSettings share counts, not local @State.
+                        // Refresh fields so finish/disappear cannot rewrite pre-sync values.
+                        syncTextFieldsFromSettings()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        if viewModel.isSyncingHoldings {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text("Sync from SEC now")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(viewModel.isSyncingHoldings)
+
+                if let message = viewModel.holdingsSyncMessage {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Text("Form 4 ownership syncs daily; issuer outstanding is best-effort on the same cadence (companyfacts — SPCX often stays on the cover/Cursor default). Prices refresh separately.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Text("Outstanding: TSLA \(settings.outstandingProvenanceCaption(for: "TSLA")) · SPCX \(settings.outstandingProvenanceCaption(for: "SPCX"))")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            ForEach(settings.selectedProfile.holdingSpecs) { spec in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(spec.symbol) shares (override)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField(spec.symbol, text: shareTextBinding(for: spec.symbol))
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { applyShareCounts() }
+                    if let error = shareErrors[spec.symbol] {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+
+            resetSection
+                .padding(.top, 4)
+        }
     }
 
     private func notificationToggle(_ threshold: GainNotificationThreshold, viewModel: GainsViewModel) -> some View {
@@ -347,6 +429,15 @@ struct SettingsView: View {
             viewModel.updateCoordinator.stop()
             Task { await viewModel.refresh(force: true) }
         }
+    }
+
+    private func groupedCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            content()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .muskometerGlassCard(cornerRadius: MuskometerGlass.compactCornerRadius)
     }
 
     private func shareTextBinding(for symbol: String) -> Binding<String> {
@@ -478,6 +569,37 @@ private struct UpdatesSettingsContent: View {
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
+        }
+    }
+}
+
+private enum SettingsTab: String, CaseIterable, Identifiable {
+    case general
+    case sharing
+    case alerts
+    case menuBar
+    case holdings
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .sharing: return "Sharing"
+        case .alerts: return "Alerts"
+        case .menuBar: return "Menu Bar"
+        case .holdings: return "Holdings"
+        }
+    }
+
+    /// Short labels for the segmented control so five tabs fit without truncating to "…".
+    var segmentTitle: String {
+        switch self {
+        case .general: return "General"
+        case .sharing: return "Sharing"
+        case .alerts: return "Alerts"
+        case .menuBar: return "Menu"
+        case .holdings: return "Holdings"
         }
     }
 }

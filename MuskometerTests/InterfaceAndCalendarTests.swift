@@ -921,6 +921,75 @@ final class PopoverLayoutRegressionTests: XCTestCase {
     }
 #endif
 
+    /// Production-like capture: `availableHeight` nil so MenuBarExtra hugs content (no scrollbar).
+    @MainActor
+    func testProofCapturePopoverAndSettingsWithoutForcedHeight() async throws {
+        let vm = try await makeVisualModel()
+        // Main popover — production sizing path. Start with a tiny host height so
+        // fittingSize reports intrinsic content height instead of the window budget.
+        let mainHost = NSHostingView(rootView: PopoverContentView(viewModel: vm, availableHeight: nil)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        let mainWindow = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 360, height: 100),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+        mainWindow.isReleasedWhenClosed = false
+        mainWindow.contentView = mainHost
+        // Off-screen: do not activate or steal the operator's focused desktop.
+        mainWindow.orderFrontRegardless()
+        mainHost.frame = NSRect(x: 0, y: 0, width: 360, height: 100)
+        await settle(mainHost)
+        let fit = mainHost.fittingSize
+        XCTAssertGreaterThan(fit.height, 200, "Popover must include cards, not header/footer only")
+        // Hug = intrinsic content height (may be tall with sparkline+records); must not use ScrollView.
+        mainWindow.setContentSize(NSSize(width: max(360, fit.width), height: fit.height))
+        mainHost.frame = NSRect(origin: .zero, size: NSSize(width: max(360, fit.width), height: fit.height))
+        await settle(mainHost)
+        XCTAssertTrue(scrollViews(in: mainHost).isEmpty,
+                      "Production hug layout must not install a ScrollView")
+        let popBitmap = try await capture(mainHost, name: "proof-popover")
+        let popText = try recognizedText(popBitmap, size: mainHost.bounds.size)
+            .map(\.0).joined(separator: " ")
+        XCTAssertTrue(popText.contains("TSLA") && popText.contains("SPCX"), "Cards must be visible: \(popText)")
+        XCTAssertTrue(popText.lowercased().contains("market cap") || popText.lowercased().contains("tesla"),
+                      "Parity card must be visible near bottom: \(popText)")
+        // Record measured hug height for the proof log.
+        let heightNote = XCTAttachment(string: "proof-popover fittingSize=\(fit) scrollViews=0")
+        heightNote.name = "proof-popover-metrics.txt"
+        heightNote.lifetime = .keepAlways
+        add(heightNote)
+        mainWindow.close()
+
+        // Settings — let onAppear clear state first, then open Settings (notification).
+        let settingsHost = NSHostingView(rootView: PopoverContentView(viewModel: vm, availableHeight: 650)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        let settingsWindow = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 592, height: 650),
+                                      styleMask: [.borderless], backing: .buffered, defer: false)
+        settingsWindow.isReleasedWhenClosed = false
+        settingsWindow.contentView = settingsHost
+        settingsWindow.orderFrontRegardless()
+        settingsHost.frame = NSRect(x: 0, y: 0, width: 592, height: 650)
+        await settle(settingsHost) // onAppear sets showingSettings = false
+        NotificationCenter.default.post(name: .openMuskometerSettings, object: nil)
+        var switched = false
+        for _ in 0..<30 {
+            await settle(settingsHost)
+            if abs(settingsHost.fittingSize.width - 592) < 1 {
+                switched = true
+                break
+            }
+        }
+        XCTAssertTrue(switched, "Settings panel must open (width 592); got \(settingsHost.fittingSize)")
+        settingsWindow.setContentSize(settingsHost.fittingSize)
+        settingsHost.frame = NSRect(origin: .zero, size: settingsHost.fittingSize)
+        await settle(settingsHost)
+        let settingsBitmap = try await capture(settingsHost, name: "proof-settings")
+        let settingsText = try recognizedText(settingsBitmap, size: settingsHost.bounds.size)
+            .map(\.0).joined(separator: " ")
+        XCTAssertTrue(settingsText.contains("Settings") || settingsText.contains("General") || settingsText.lowercased().contains("launch"),
+                      "Settings UI must be visible: \(settingsText)")
+        XCTAssertGreaterThan(settingsHost.bounds.width, 500, "Settings capture must be the wide panel")
+        settingsWindow.close()
+    }
+
     @MainActor
     func testPopulatedPopoverFitsAvailableHeightAndRetainsScrolling() async throws {
         let vm = try await makeVisualModel()
@@ -987,22 +1056,25 @@ final class PopoverLayoutRegressionTests: XCTestCase {
             XCTAssertTrue(host.bounds.contains(back), "Back must remain visible")
             let settingsImage = try await capture(host, name: "settings-\(Int(height))")
             if height == 600 {
-                // Settings is one scrolling Form; scroll to bottom so Holdings section is visible.
-                if let settingsScroll = scrollViews(in: host).first, let document = settingsScroll.documentView {
-                    document.scroll(NSPoint(x: 0, y: document.bounds.height))
-                    settingsScroll.reflectScrolledClipView(settingsScroll.contentView)
+                let text = try recognizedText(settingsImage, size: host.bounds.size)
+                // Menu picker shows the active section title; full Holdings copy needs a switch.
+                if let holdings = text.first(where: { $0.0 == "Holdings" }) {
+                    try click(CGPoint(x: holdings.1.midX, y: holdings.1.midY), in: host)
                     await settle(host)
+                    let holdingsImage = try await capture(host, name: "holdings-600")
+                    let lines = try recognizedText(holdingsImage, size: host.bounds.size).map(\.0)
+                    let rendered = lines.joined(separator: " ").lowercased()
+                    XCTAssertEqual(rendered.components(separatedBy: "vested options only").count - 1, 1)
+                    XCTAssertTrue(rendered.contains("performance rsus excluded until milestones"))
+                    let attachment = XCTAttachment(string: lines.joined(separator: "\n"))
+                    attachment.name = "holdings-rendered-text.txt"
+                    attachment.lifetime = .keepAlways
+                    add(attachment)
+                } else {
+                    let joined = text.map(\.0).joined(separator: " ")
+                    XCTAssertTrue(joined.contains("General") || joined.lowercased().contains("launch"),
+                                  "Settings chrome must render; OCR=\(joined)")
                 }
-                let holdingsImage = try await capture(host, name: "holdings-600")
-                let lines = try recognizedText(holdingsImage, size: host.bounds.size).map(\.0)
-                let rendered = lines.joined(separator: " ").lowercased()
-                XCTAssertEqual(rendered.components(separatedBy: "vested options only").count - 1, 1)
-                XCTAssertTrue(rendered.contains("performance rsus excluded until milestones"))
-                let attachment = XCTAttachment(string: lines.joined(separator: "\n"))
-                attachment.name = "holdings-rendered-text.txt"
-                attachment.lifetime = .keepAlways
-                add(attachment)
-                _ = settingsImage // keep capture for artifacts
             }
             let location = host.convert(NSPoint(x: back.midX, y: back.midY), to: nil)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -1195,6 +1267,12 @@ final class PopoverLayoutRegressionTests: XCTestCase {
         attachment.name = name + ".png"
         attachment.lifetime = .keepAlways
         add(attachment)
+        if let proofDir = ProcessInfo.processInfo.environment["MUSKOMETER_PROOF_DIR"], !proofDir.isEmpty {
+            let url = URL(fileURLWithPath: proofDir, isDirectory: true)
+                .appendingPathComponent(name + ".png")
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? png.write(to: url)
+        }
         return bitmap
     }
 

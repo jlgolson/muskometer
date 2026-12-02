@@ -13,16 +13,8 @@ struct PopoverContentView: View {
         min(900, availableHeight ?? max(1, (NSScreen.main?.visibleFrame.height ?? 932) - 32))
     }
 
-    /// MenuBarExtra + ScrollView needs an explicit height. `height: nil` collapses the
-    /// scroll document to 0 (header/footer only). Production caps below full-screen so
-    /// short content does not stretch into a huge empty scroller; tests pass
-    /// `availableHeight` and keep that exact budget.
-    private var mainPanelHeight: CGFloat {
-        if availableHeight != nil {
-            return panelHeight
-        }
-        return min(640, panelHeight)
-    }
+    /// Layout tests pass an explicit budget; production MenuBarExtra hugs content.
+    private var usesTestHeightBudget: Bool { availableHeight != nil }
 
     var body: some View {
         Group {
@@ -35,7 +27,12 @@ struct PopoverContentView: View {
         .padding(16)
         .frame(
             width: showingSettings ? 592 : 360,
-            height: showingSettings ? min(650, panelHeight) : mainPanelHeight,
+            // Production main panel: height nil (pre-8567801) so content hugs —
+            // do NOT also apply maxHeight or NSHostingView expands to the cap and
+            // leaves empty scroller chrome. Tests keep an explicit budget.
+            height: showingSettings
+                ? min(650, panelHeight)
+                : (usesTestHeightBudget ? panelHeight : nil),
             alignment: .topLeading
         )
         .onAppear {
@@ -56,11 +53,20 @@ struct PopoverContentView: View {
     private var mainPanel: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
-            ScrollView(.vertical) {
+            if usesTestHeightBudget {
+                // Layout tests pass an explicit height and expect a scroll document.
+                ScrollView(.vertical) {
+                    content
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityIdentifier("popover-content")
+            } else {
+                // Production MenuBarExtra (pre-8567801): hug content — no ScrollView,
+                // so no scrollbar when the panel fits on screen.
                 content
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("popover-content")
             }
-            .accessibilityIdentifier("popover-content")
             footer
         }
     }

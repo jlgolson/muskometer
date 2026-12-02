@@ -6,10 +6,6 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 ## [Unreleased]
 
-### Fixed
-
-- **Launch at login** — treat `SMAppService.mainApp` `.notFound` as registerable off (including after deleting the Login Item), instead of a hard “unavailable” install error that blocked the toggle.
-
 ## [0.1.8] - 2026-12-02
 
 Strip notarization marketing noise, restore popover/Settings look, and ship Sparkle/notarization plumbing without colliding with the already-shipped notarized **0.1.7**.
@@ -22,6 +18,7 @@ Strip notarization marketing noise, restore popover/Settings look, and ship Spar
 
 ### Fixed
 
+- **Launch at login** — treat `SMAppService.mainApp` `.notFound` as registerable off (including after deleting the Login Item), instead of a hard “unavailable” install error that blocked the toggle. Recut replaces GitHub Release `v0.1.8` assets + appcast (still marketing **0.1.8** / build **29**).
 - **Popover layout** — restore market-cap parity after TSLA/SPCX (pre-`bfda1d2` order); production MenuBarExtra hugs content again (pre-`8567801`: `height` nil, no `ScrollView`) so a fitting panel has no scrollbar; layout tests keep an explicit height budget.
 - **Popover contrast** — restore v0.1.5-style card material (`controlBackgroundColor`) at **0.80** opacity (was 0.55 in v0.1.5; raised for stronger separation) instead of ultra-clear Liquid Glass / `GlassEffectContainer` or fully opaque ShareCard fills.
 - **Settings** — restore elevated card chrome (undo Form) with a menu picker for sections (full titles; segmented truncated to “…” at this width); `ViewThatFits` so short tabs do not install a needless scroller.

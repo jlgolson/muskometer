@@ -36,10 +36,13 @@ struct GainSparklineContent: View {
                 }
                 .frame(height: height)
                 HStack(spacing: 4) {
-                    Text("Range")
+                    Text("Day's swing")
                     Spacer(minLength: 4)
-                    Text("\(CurrencyFormatter.formatCurrency(domain.minGain)) – \(CurrencyFormatter.formatCurrency(domain.maxGain))")
-                        .monospacedDigit()
+                    Text(GainSummaryFormatter.daysSwingCaption(
+                        minGain: domain.minGain,
+                        maxGain: domain.maxGain
+                    ))
+                    .monospacedDigit()
                 }
                 .font(.caption2)
                 .foregroundStyle(contrast == .increased ? .primary : .secondary)
@@ -56,7 +59,11 @@ struct GainSparklineContent: View {
     private var accessibilityLabel: String {
         guard let last = samples.last?.combinedPaperGain else { return "Intraday gain sparkline" }
         let side = last >= 0 ? "above" : "below"
-        return "Intraday gain sparkline, \(side) breakeven, current \(CurrencyFormatter.formatCurrency(last)), displayed range \(CurrencyFormatter.formatCurrency(domain.minGain)) to \(CurrencyFormatter.formatCurrency(domain.maxGain))"
+        let swing = GainSummaryFormatter.daysSwingCaption(
+            minGain: domain.minGain,
+            maxGain: domain.maxGain
+        )
+        return "Intraday gain sparkline, \(side) breakeven, current \(CurrencyFormatter.formatCurrency(last)), day's swing \(swing)"
     }
 }
 

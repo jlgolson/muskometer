@@ -19,6 +19,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 - **Person Menu chevron** — tagline Menu relies on the system trailing chevron only (no duplicate indicator)
 - **Stable popover anchor** — while the MenuBarExtra popover is open, the status-item title is frozen (content-sized, no invisible padding) so person switch / quote updates cannot resize the menulet and slide the window; the label refreshes when the popover closes
 - **Today label** — “Combined today” only when a person has multiple holdings (Elon); single-ticker people show “Today”
+- **Day’s swing** — sparkline caption renamed from Range; values read `from −$X to +$Y` (words, not a hyphen between signed amounts)
 
 ## [0.1.9] - 2026-12-02
 

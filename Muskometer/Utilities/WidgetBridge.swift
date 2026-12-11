@@ -99,7 +99,12 @@ struct WidgetSharedPayload: Codable, Equatable, Sendable {
 enum WidgetBridge {
     static let catalogKey = "widgetCatalog"
     static let legacyPayloadKey = "widgetSharedPayload"
-    static let kind = "MuskometerTodayWidget"
+    /// Current AppIntent-configurable widget. Bumped from `MuskometerTodayWidget`
+    /// so macOS treats pre–AppIntent / pre-density Desktop instances as obsolete
+    /// (those still showed “Open Muskometer for today’s chart” with no Edit Widget).
+    static let kind = "MuskometerTodayWidget.person"
+    /// Legacy StaticConfiguration kind — reloaded so stale timelines clear after upgrade.
+    static let legacyKind = "MuskometerTodayWidget"
     /// Match `IntradayGainSampleStore.maxSampleCount` — never downsample below the menu bar.
     static let maxSparklineSamples = 400
 
@@ -173,6 +178,7 @@ enum WidgetBridge {
         guard reloadTimelines else { return published }
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        WidgetCenter.shared.reloadTimelines(ofKind: legacyKind)
         #endif
         return published
     }

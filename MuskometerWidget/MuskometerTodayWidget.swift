@@ -25,7 +25,7 @@ struct MuskometerTodayWidget: Widget {
                 }
         }
         .configurationDisplayName("Today’s Paper P/L")
-        .description("Glance today’s paper gain or loss. Choose a person in Edit Widget — each widget can track someone different.")
+        .description("Glance today’s paper gain or loss. Control-click the widget → Edit Widget → choose Person (each widget can track someone different).")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Muskometer popover mock (0.1.5)</title>
+  <title>Muskometer popover mock (0.2.0)</title>
   <style>
     * { box-sizing: border-box; margin: 0; }
     html, body {
@@ -37,6 +37,14 @@
       margin-top: 4px;
       font-size: 11px;
       color: #98989d;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .header .tagline .chevron {
+      width: 8px;
+      height: 8px;
+      opacity: 0.85;
     }
     .stack {
       display: flex;
@@ -104,14 +112,29 @@
     .sparkline {
       display: block;
       width: 100%;
-      height: 36px;
+      height: 60px;
+      margin-top: 10px;
+    }
+    .swing-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-top: 4px;
+      font-size: 10px;
+      color: #98989d;
+      font-variant-numeric: tabular-nums;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
       margin-top: 10px;
     }
     .copy-btn {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      margin-top: 10px;
       padding: 4px 10px;
       border-radius: 6px;
       border: 1px solid rgba(255, 255, 255, 0.12);
@@ -284,39 +307,55 @@
   <div class="popover" id="capture">
     <header class="header">
       <h1>Muskometer</h1>
-      <p class="tagline">What's Elon up to today?</p>
+      <p class="tagline">
+        What's Elon up to today?
+        <svg class="chevron" viewBox="0 0 8 8" fill="none" aria-hidden="true">
+          <path d="M1.5 3 L4 5.5 L6.5 3" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </p>
     </header>
 
     <div class="stack">
       <section class="card">
         <div class="label">Elon's Ownership</div>
-        <div class="ownership-value">$1.11T</div>
+        <div class="ownership-value">$1.10T</div>
       </section>
 
       <section class="card combined">
         <div class="label">Combined today</div>
-        <div class="combined-value">+$0.2B</div>
-        <div class="combined-pct">+0.02%</div>
+        <div class="combined-value">+$5.1B</div>
+        <div class="combined-pct">+0.46%</div>
         <div class="status-row">
           <span class="status-dot" aria-hidden="true"></span>
-          <span>As of 4:00 PM EDT on July 2</span>
+          <span>As of 4:00 PM EST on December 10</span>
         </div>
-        <div class="status-detail">Opens Mon 9:30 AM EDT</div>
+        <div class="status-detail">Opens Fri 9:30 AM EST</div>
 
-        <svg class="sparkline" viewBox="0 0 300 36" preserveAspectRatio="none" aria-hidden="true">
-          <line x1="0" y1="14.03" x2="300" y2="14.03" stroke="rgba(152,152,157,0.35)" stroke-width="0.5" stroke-dasharray="3 3"/>
-          <path d="M 0.00 16.92 L 24.00 19.80 L 48.00 23.17 L 72.00 27.50 L 96.00 31.35 L 114.00 33.52 L 132.00 30.39 L 150.00 24.86 L 162.00 19.08 L 171.00 14.03 L 171.00 14.03 L 0.00 14.03 Z" fill="rgba(242, 107, 107, 0.22)"/>
-          <polyline fill="none" stroke="#F26B6B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" points="0.00,16.92 24.00,19.80 48.00,23.17 72.00,27.50 96.00,31.35 114.00,33.52 132.00,30.39 150.00,24.86 162.00,19.08 171.00,14.03"/>
-          <path d="M 186.00 10.66 L 210.00 7.78 L 234.00 5.85 L 258.00 4.41 L 279.00 3.20 L 300.00 2.48 L 300.00 14.03 L 186.00 14.03 Z" fill="rgba(76, 224, 107, 0.22)"/>
-          <polyline fill="none" stroke="#4CE06B" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" points="186.00,10.66 210.00,7.78 234.00,5.85 258.00,4.41 279.00,3.20 300.00,2.48"/>
+        <svg class="sparkline" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true">
+          <line x1="0" y1="42" x2="300" y2="42" stroke="rgba(152,152,157,0.35)" stroke-width="0.5" stroke-dasharray="3 3"/>
+          <path d="M 0 48 L 36 44 L 72 40 L 108 36 L 144 30 L 180 22 L 216 16 L 252 10 L 300 6 L 300 60 L 0 60 Z" fill="rgba(76, 224, 107, 0.18)"/>
+          <polyline fill="none" stroke="#4CE06B" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" points="0,48 36,44 72,40 108,36 144,30 180,22 216,16 252,10 300,6"/>
         </svg>
+        <div class="swing-row">
+          <span>Day's swing</span>
+          <span>−$8.4B to +$40.8B</span>
+        </div>
 
-        <div class="copy-btn" role="button" aria-label="Copy Image">
-          <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <rect x="5" y="5" width="8" height="8" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M3 10V3.5A1.5 1.5 0 0 1 4.5 2H11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-          </svg>
-          Copy Image
+        <div class="actions">
+          <div class="copy-btn" role="button" aria-label="Copy Image">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="5" y="5" width="8" height="8" rx="1.5" stroke="currentColor" stroke-width="1.4"/>
+              <path d="M3 10V3.5A1.5 1.5 0 0 1 4.5 2H11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            Copy Image
+          </div>
+          <div class="copy-btn" role="button" aria-label="Share">
+            <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 10V2.5M8 2.5 L5.5 5M8 2.5 L10.5 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M3 9.5V12.5A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5V9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            Share…
+          </div>
         </div>
       </section>
 
@@ -330,14 +369,14 @@
         <div class="records-grid">
           <div class="record-col">
             <div class="record-label">↑ Best</div>
-            <div class="record-amount pos">+$4.4B</div>
-            <div class="record-date">Jul 2, 2026</div>
+            <div class="record-amount pos">+$101.8B</div>
+            <div class="record-date">Oct 21, 2026</div>
           </div>
           <div class="records-divider" aria-hidden="true"></div>
           <div class="record-col">
             <div class="record-label">↓ Worst</div>
-            <div class="record-amount neg">-$2.0B</div>
-            <div class="record-date">Jul 2, 2026</div>
+            <div class="record-amount neg">−$110.1B</div>
+            <div class="record-date">Nov 5, 2026</div>
           </div>
         </div>
       </section>
@@ -346,20 +385,20 @@
         <div class="stock-top">
           <div>
             <div class="stock-sym">TSLA</div>
-            <div class="stock-shares">710,172,677 shares</div>
+            <div class="stock-shares">1,123,324,786 shares</div>
           </div>
           <div>
-            <div class="stock-price">$393.45</div>
-            <div class="stock-pct neg">-7.49%</div>
+            <div class="stock-price">$347.87</div>
+            <div class="stock-pct neg">−0.33%</div>
           </div>
         </div>
         <div class="metric">
           <span class="k">Elon's Stake</span>
-          <span class="v">$279.4B</span>
+          <span class="v">$390.8B</span>
         </div>
         <div class="metric">
           <span class="k">Today's Loss</span>
-          <span class="v gain-neg">-$22.6B</span>
+          <span class="v gain-neg">−$1.3B</span>
         </div>
       </section>
 
@@ -370,24 +409,24 @@
             <div class="stock-shares">5,116,475,230 shares</div>
           </div>
           <div>
-            <div class="stock-price">$162.00</div>
-            <div class="stock-pct pos">+2.83%</div>
+            <div class="stock-price">$139.22</div>
+            <div class="stock-pct pos">+0.90%</div>
           </div>
         </div>
         <div class="metric">
           <span class="k">Elon's Stake</span>
-          <span class="v">$828.9B</span>
+          <span class="v">$712.3B</span>
         </div>
         <div class="metric">
           <span class="k">Today's Gain</span>
-          <span class="v gain-pos">+$22.8B</span>
+          <span class="v gain-pos">+$6.3B</span>
         </div>
       </section>
 
       <section class="card compact">
         <div class="label">If Tesla had SpaceX's market cap</div>
-        <div class="parity-price">$556.96</div>
-        <div class="parity-caption">SPCX $2.20T · TSLA $1.55T</div>
+        <div class="parity-price">$478.34</div>
+        <div class="parity-caption">SPCX $1.89T · TSLA $1.38T</div>
       </section>
     </div>
 
@@ -400,11 +439,11 @@
           </svg>
           Refresh
         </span>
-        <span class="pill">Settings</span>
+        <span class="pill">Settings…</span>
         <span class="pill">Quit</span>
       </div>
       <div class="footer-meta">
-        <span>Updated 10:45 PM</span>
+        <span>Updated 9:37 PM</span>
         <a href="https://muskometer.org">muskometer.org</a>
         <a href="https://github.com/jlgolson/muskometer/blob/main/docs/DISCLAIMER.md">Disclaimer</a>
       </div>

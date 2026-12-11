@@ -99,10 +99,10 @@ DNS propagation can take from a few minutes up to 48 hours.
 ## Regenerate screenshots
 
 PNGs are the shipped artifact. HTML under `screenshots/render-*.html` is the reviewable
-source. Prefer regenerating from the HTML mock (matches the post-0.1.4 popover: single
-**Copy** control, **9:30** next-open, market-cap **parity card**, no Post to X, no
-comparison caption). A live AppKit capture of the running popover is welcome but not
-required.
+source for the **0.2.0** popover (person-picker tagline chevron, **Combined today** /
+**Today**, **Day’s swing** caption, Copy + Share, **9:30** next-open, Elon-only market-cap
+**parity card**). Prefer a live AppKit capture for `app-capture.png` when available; otherwise
+regenerate from the HTML mock.
 
 From the repo root, with Google Chrome installed:
 
@@ -110,20 +110,20 @@ From the repo root, with Google Chrome installed:
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ROOT="$(pwd)"
 
-# 1. Popover mock → app-capture.png
+# 1. Popover mock → app-capture.png (skip if replacing with a live 0.2.0 capture)
 "$CHROME" --headless=new --hide-scrollbars --force-device-scale-factor=1 \
-  --window-size=360,920 \
+  --window-size=360,980 \
   --screenshot="$ROOT/docs/screenshots/app-capture.png" \
   "file://$ROOT/docs/screenshots/render-capture.html"
 
-# 2. Menu-bar composite → app-preview.png (depends on step 1)
-"$CHROME" --headless=new --hide-scrollbars --force-device-scale-factor=1 \
-  --window-size=920,1154 \
+# 2. Menu-bar composite → app-preview.png (depends on step 1; 2× for retina)
+"$CHROME" --headless=new --hide-scrollbars --force-device-scale-factor=2 \
+  --window-size=920,1020 \
   --screenshot="$ROOT/docs/screenshots/app-preview.png" \
   "file://$ROOT/docs/screenshots/render-popover.html"
 
-# 3. Open Graph card → og-image.png (depends on step 2)
-"$CHROME" --headless=new --hide-scrollbars --force-device-scale-factor=1 \
+# 3. Open Graph card → og-image.png (depends on step 2; 2× for retina)
+"$CHROME" --headless=new --hide-scrollbars --force-device-scale-factor=2 \
   --window-size=1200,630 \
   --screenshot="$ROOT/docs/screenshots/og-image.png" \
   "file://$ROOT/docs/screenshots/render-og.html"

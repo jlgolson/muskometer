@@ -61,7 +61,7 @@ for arg in "$@"; do
   esac
 done
 
-# Prefer a full identity string (matches APDesk / codesign). Short name also works
+# Prefer a full identity string (matches Keychain / codesign). Short name also works
 # once we resolve it below.
 CODESIGN_IDENTITY="${CODESIGN_IDENTITY:-}"
 APPLE_TEAM_ID="${APPLE_TEAM_ID:-${DEVELOPMENT_TEAM:-}}"
@@ -97,10 +97,11 @@ if [[ -f Config/Release.xcconfig ]]; then
 fi
 
 # Reuse an existing notarytool Keychain profile when NOTARY_PROFILE is unset.
-# APDesk is the known working profile on this maintainer Mac (same Team ID).
+# Prefer Muskometer’s own profile name; keep legacy profile names as silent
+# fallbacks so a one-off release can still notarize without recreating API keys.
 detect_notary_profile() {
   local p
-  for p in ${NOTARY_PROFILE_CANDIDATES:-APDesk muskometer-notary}; do
+  for p in ${NOTARY_PROFILE_CANDIDATES:-muskometer-notary APDesk}; do
     if xcrun notarytool history --keychain-profile "$p" >/dev/null 2>&1; then
       echo "$p"
       return 0

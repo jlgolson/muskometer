@@ -130,11 +130,31 @@ final class AppSettings {
     }
 
     func shareCount(for symbol: String) -> Int64 {
-        let key = Self.shareCountMemoryKey(personID: selectedPersonID, symbol: symbol)
+        shareCount(for: symbol, personID: selectedPersonID)
+    }
+
+    /// Person-scoped ownership lookup (widgets / catalog publish for non-selected people).
+    func shareCount(for symbol: String, personID: String) -> Int64 {
+        let key = Self.shareCountMemoryKey(personID: personID, symbol: symbol)
         if let stored = shareCountsByPersonAndSymbol[key] {
             return stored
         }
-        return selectedProfile.holdingSpecs.first { $0.symbol == symbol }?.defaultShareCount ?? 0
+        return TrackedPersonProfile.profile(for: personID)
+            .holdingSpecs
+            .first { $0.symbol == symbol }?
+            .defaultShareCount ?? 0
+    }
+
+    func holdings(for personID: String) -> [PortfolioHolding] {
+        let profile = TrackedPersonProfile.profile(for: personID)
+        return profile.holdingSpecs.map { spec in
+            PortfolioHolding(
+                id: spec.id,
+                symbol: spec.symbol,
+                displayName: spec.displayName,
+                shareCount: shareCount(for: spec.symbol, personID: personID)
+            )
+        }
     }
 
     func setShareCount(_ count: Int64, for symbol: String) {

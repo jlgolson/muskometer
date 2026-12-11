@@ -1,31 +1,38 @@
 import WidgetKit
 import SwiftUI
+import AppIntents
 
 /// Desktop widget for today’s paper P/L.
 ///
 /// Density follows HIG glanceability:
-/// - **systemSmall** — brand + person, P/L dominant (fills the square)
-/// - **systemMedium** — person + P/L/percent + compact sparkline
+/// - **systemSmall** — brand + person, P/L dominant
+/// - **systemMedium** — person + P/L/percent + full-density sparkline
 /// - **systemLarge** — holdings breakdown + dominant day’s sparkline (no scrub / no swing caption)
+///
+/// Each widget instance picks its own person via Edit Widget (`MuskometerWidgetConfigurationIntent`).
 struct MuskometerTodayWidget: Widget {
     let kind = WidgetBridge.kind
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: MuskometerTimelineProvider()) { entry in
+        AppIntentConfiguration(
+            kind: kind,
+            intent: MuskometerWidgetConfigurationIntent.self,
+            provider: MuskometerTimelineProvider()
+        ) { entry in
             MuskometerWidgetEntryView(entry: entry)
                 .containerBackground(for: .widget) {
                     WidgetAtmosphereBackground()
                 }
         }
         .configurationDisplayName("Today’s Paper P/L")
-        .description("Glance today’s paper gain or loss for the person selected in Muskometer.")
+        .description("Glance today’s paper gain or loss. Choose a person in Edit Widget — each widget can track someone different.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
 
 struct MuskometerTimelineEntry: TimelineEntry {
     let date: Date
-    let payload: WidgetSharedPayload
+    let payload: WidgetPersonPayload
     let isPlaceholder: Bool
 
     static var placeholder: MuskometerTimelineEntry {
@@ -33,58 +40,73 @@ struct MuskometerTimelineEntry: TimelineEntry {
     }
 }
 
-struct MuskometerTimelineProvider: TimelineProvider {
+struct MuskometerTimelineProvider: AppIntentTimelineProvider {
+    typealias Intent = MuskometerWidgetConfigurationIntent
+
     func placeholder(in context: Context) -> MuskometerTimelineEntry {
         .placeholder
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (MuskometerTimelineEntry) -> Void) {
+    func snapshot(
+        for configuration: MuskometerWidgetConfigurationIntent,
+        in context: Context
+    ) async -> MuskometerTimelineEntry {
         if context.isPreview {
-            completion(.placeholder)
-            return
+            return .placeholder
         }
-        completion(MuskometerTimelineEntry(date: .now, payload: displayPayload(), isPlaceholder: false))
+        return await makeEntry(for: configuration.person)
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<MuskometerTimelineEntry>) -> Void) {
-        Task {
-            let entry = await makeEntry()
-            let next = nextRefreshDate(after: entry.date, quotable: entry.payload.snapshot?.isQuotable == true)
-            completion(Timeline(entries: [entry], policy: .after(next)))
-        }
+    func timeline(
+        for configuration: MuskometerWidgetConfigurationIntent,
+        in context: Context
+    ) async -> Timeline<MuskometerTimelineEntry> {
+        let entry = await makeEntry(for: configuration.person)
+        let next = nextRefreshDate(
+            after: entry.date,
+            quotable: entry.payload.snapshot?.isQuotable == true
+        )
+        return Timeline(entries: [entry], policy: .after(next))
     }
 
-    /// App Group payload is app-owned. Widget may refresh quotes for display only — never write back.
-    private func makeEntry() async -> MuskometerTimelineEntry {
-        let baseline = displayPayload()
-        let personID = baseline.personID
-        let holdings = baseline.holdings
+    private func makeEntry(for person: WidgetPersonOption) async -> MuskometerTimelineEntry {
+        var payload = basePayload(for: person)
+        let holdings = payload.holdings
 
-        var refreshed: WidgetSnapshotPayload?
-        if !holdings.isEmpty {
-            refreshed = await refreshSnapshot(holdings: holdings)
-        }
+        async let quoteTask: WidgetSnapshotPayload? = refreshSnapshot(holdings: holdings)
+        async let sparkTask: [GainSample] = hydrateSparkline(holdings: holdings, fallback: payload.sparklineSamples)
 
-        // Re-load after the await so a mid-flight person switch from the app wins.
-        var payload = displayPayload()
-        if let refreshed, payload.personID == personID {
+        let refreshed = await quoteTask
+        let sparkline = await sparkTask
+
+        if let refreshed {
             payload.snapshot = refreshed
-            payload.sparklineSamples = WidgetBridge.todaysSparklineSamples(
-                from: payload.sparklineSamples,
-                snapshot: refreshed
-            )
         }
+        payload.sparklineSamples = WidgetBridge.todaysSparklineSamples(
+            from: sparkline,
+            snapshot: payload.snapshot
+        )
         return MuskometerTimelineEntry(date: .now, payload: payload, isPlaceholder: false)
     }
 
-    private func displayPayload(now: Date = .now) -> WidgetSharedPayload {
-        var payload = WidgetBridge.load() ?? .placeholder
-        payload.sparklineSamples = WidgetBridge.todaysSparklineSamples(
-            from: payload.sparklineSamples,
-            now: now,
-            snapshot: payload.snapshot
+    private func basePayload(for person: WidgetPersonOption) -> WidgetPersonPayload {
+        if let stored = WidgetBridge.personPayload(id: person.personID) {
+            return stored
+        }
+        // Defaults when the app hasn’t published this person yet (still refreshable via Yahoo).
+        return defaultPayload(for: person)
+    }
+
+    private func defaultPayload(for person: WidgetPersonOption) -> WidgetPersonPayload {
+        WidgetPersonPayload(
+            personID: person.personID,
+            displayName: person.displayName,
+            possessiveName: person.possessiveName,
+            tagline: person.tagline,
+            holdings: person.defaultHoldings,
+            snapshot: nil,
+            sparklineSamples: []
         )
-        return payload
     }
 
     private func refreshSnapshot(holdings: [WidgetHoldingSpec]) async -> WidgetSnapshotPayload? {
@@ -99,6 +121,26 @@ struct MuskometerTimelineProvider: TimelineProvider {
         } catch {
             return nil
         }
+    }
+
+    /// Prefer Yahoo 5m day-chart hydration (same path as the menu bar) for full sparkline density.
+    private func hydrateSparkline(
+        holdings: [WidgetHoldingSpec],
+        fallback: [GainSample]
+    ) async -> [GainSample] {
+        let pairs = holdings.map { (symbol: $0.symbol, shareCount: $0.shareCount) }
+        let symbols = pairs.map(\.symbol)
+        guard !symbols.isEmpty else { return fallback }
+        do {
+            let series = try await YahooFinanceStockPriceService().fetchIntradaySeries(for: symbols)
+            let samples = SparklineHydrator.combinedSamples(holdings: pairs, seriesBySymbol: series)
+            if samples.count >= 2 {
+                return Array(samples.suffix(WidgetBridge.maxSparklineSamples))
+            }
+        } catch {
+            // Fall through to App Group / empty.
+        }
+        return fallback
     }
 
     private func nextRefreshDate(after date: Date, quotable: Bool) -> Date {

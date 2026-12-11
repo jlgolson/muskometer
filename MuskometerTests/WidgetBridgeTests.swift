@@ -2,56 +2,63 @@ import XCTest
 @testable import Muskometer
 
 final class WidgetBridgeTests: XCTestCase {
-    func testRoundTripPayloadPreservesCombinedGainAndSparkline() throws {
-        let suite = "MuskometerTests-widget-\(UUID().uuidString)"
+    func testCatalogRoundTripPreservesPerPersonSparklineDensity() throws {
+        let suite = "MuskometerTests-widget-catalog-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.removePersistentDomain(forName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        let quote = StockQuote(
-            symbol: "META",
-            displayName: "Meta",
-            currentPrice: 510,
-            previousClose: 500,
-            currency: "USD"
+        let dense = (0..<120).map { index in
+            GainSample(
+                timestamp: Date(timeIntervalSince1970: 1_700_000_000 + Double(index) * 300),
+                combinedPaperGain: Double(index) * 1_000_000
+            )
+        }
+        let musk = WidgetPersonPayload(
+            personID: "musk",
+            displayName: "Elon Musk",
+            possessiveName: "Elon's",
+            tagline: "What's Elon up to today?",
+            holdings: [
+                WidgetHoldingSpec(symbol: "TSLA", displayName: "Tesla", shareCount: 10),
+                WidgetHoldingSpec(symbol: "SPCX", displayName: "SpaceX", shareCount: 20)
+            ],
+            snapshot: nil,
+            sparklineSamples: dense
         )
-        let holding = HoldingGain(
-            id: "meta",
-            symbol: "META",
-            displayName: "Meta",
-            shareCount: 100,
-            quote: quote
-        )
-        let snapshot = GainsSnapshot(
-            holdings: [holding],
-            lastUpdated: Date(timeIntervalSince1970: 1_700_000_000),
-            tradingSession: .regular
-        )
-        let samples = [
-            GainSample(timestamp: Date(timeIntervalSince1970: 1_700_000_000), combinedPaperGain: 500),
-            GainSample(timestamp: Date(timeIntervalSince1970: 1_700_000_600), combinedPaperGain: 1_000)
-        ]
-
-        WidgetBridge.publish(
+        let mark = WidgetPersonPayload(
             personID: "zuckerberg",
             displayName: "Mark Zuckerberg",
             possessiveName: "Mark's",
             tagline: "What's Mark up to today?",
             holdings: [
-                PortfolioHolding(id: "meta", symbol: "META", displayName: "Meta", shareCount: 100)
+                WidgetHoldingSpec(symbol: "META", displayName: "Meta", shareCount: 100)
             ],
-            snapshot: snapshot,
-            sparklineSamples: samples,
+            snapshot: WidgetSnapshotPayload(
+                combinedPaperGain: 1_000,
+                combinedPercentChange: 2,
+                combinedMarketValue: 50_000,
+                lastUpdated: Date(timeIntervalSince1970: 1_700_000_000),
+                isQuotable: true,
+                lines: [
+                    WidgetHoldingLine(symbol: "META", displayName: "Meta", paperGain: 1_000, percentChange: 2)
+                ]
+            ),
+            sparklineSamples: Array(dense.prefix(40))
+        )
+
+        WidgetBridge.publishCatalog(
+            people: [musk, mark],
+            menuletPersonID: "musk",
             defaults: defaults,
             reloadTimelines: false
         )
 
-        let loaded = try XCTUnwrap(WidgetBridge.load(defaults: defaults))
-        XCTAssertEqual(loaded.personID, "zuckerberg")
-        XCTAssertEqual(loaded.snapshot?.combinedPaperGain, 1_000)
-        XCTAssertEqual(loaded.snapshot?.lines.first?.symbol, "META")
-        XCTAssertEqual(loaded.sparklineSamples.count, 2)
-        XCTAssertEqual(loaded.holdings.first?.shareCount, 100)
+        let catalog = WidgetBridge.loadCatalog(defaults: defaults)
+        XCTAssertEqual(catalog.people.count, 2)
+        XCTAssertEqual(catalog.people["musk"]?.sparklineSamples.count, 120)
+        XCTAssertEqual(catalog.people["zuckerberg"]?.holdings.first?.symbol, "META")
+        XCTAssertEqual(WidgetBridge.personPayload(id: "zuckerberg", defaults: defaults)?.snapshot?.combinedPaperGain, 1_000)
     }
 
     func testSnapshotFromQuotesStacksMultiHoldingPaperGain() {
@@ -69,7 +76,6 @@ final class WidgetBridgeTests: XCTestCase {
             at: Date(timeIntervalSince1970: 1_700_000_000),
             session: .regular
         )
-        // 10×10 + 20×5 = 100 + 100
         XCTAssertEqual(snap?.combinedPaperGain, 200)
         XCTAssertEqual(snap?.lines.count, 2)
         XCTAssertEqual(snap?.isQuotable, true)
@@ -116,5 +122,22 @@ final class WidgetBridgeTests: XCTestCase {
             snapshot: snapshot
         )
         XCTAssertEqual(filtered.count, 1)
+    }
+
+    func testShareCountPersonScopedHelper() {
+        let suite = "MuskometerTests-widget-shares-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let settings = AppSettings(defaults: defaults)
+        settings.selectPerson(id: "page")
+        settings.setShareCount(111, for: "GOOGL")
+        settings.selectPerson(id: "brin")
+        settings.setShareCount(222, for: "GOOGL")
+
+        XCTAssertEqual(settings.shareCount(for: "GOOGL", personID: "page"), 111)
+        XCTAssertEqual(settings.shareCount(for: "GOOGL", personID: "brin"), 222)
+        XCTAssertEqual(settings.holdings(for: "page").first?.shareCount, 111)
     }
 }

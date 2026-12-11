@@ -754,18 +754,38 @@ final class GainsViewModel {
         publishWidgetBridge()
     }
 
-    /// Mirrors the selected person, holdings, snapshot, and sparkline into the App Group for WidgetKit.
+    /// Mirrors every tracked person (holdings + sparkline) into the App Group for WidgetKit.
+    /// Widgets pick a person per instance; the menu bar selection stays independent.
     private func publishWidgetBridge() {
-        let profile = settings.selectedProfile
-        WidgetBridge.publish(
-            personID: profile.id,
-            displayName: profile.displayName,
-            possessiveName: profile.possessiveName,
-            tagline: profile.tagline,
-            holdings: settings.holdings,
-            snapshot: snapshot,
-            sparklineSamples: intradaySamples
-        )
+        let selectedID = settings.selectedPersonID
+        let selectedSamples = intradaySamples
+        let people: [WidgetPersonPayload] = TrackedPersonProfile.registry.map { profile in
+            let samples = profile.id == selectedID
+                ? selectedSamples
+                : intradayGainSampleStore.loadSamples(for: profile.id)
+            let personSnapshot: WidgetSnapshotPayload? = {
+                guard profile.id == selectedID, let snapshot else { return nil }
+                return WidgetBridge.snapshotPayload(from: snapshot)
+            }()
+            return WidgetPersonPayload(
+                personID: profile.id,
+                displayName: profile.displayName,
+                possessiveName: profile.possessiveName,
+                tagline: profile.tagline,
+                holdings: settings.holdings(for: profile.id).map {
+                    WidgetHoldingSpec(
+                        symbol: $0.symbol,
+                        displayName: $0.displayName,
+                        shareCount: $0.shareCount
+                    )
+                },
+                snapshot: personSnapshot,
+                sparklineSamples: samples
+            )
+        }
+        // loadSamples for other people swaps the store’s in-memory person — restore selection.
+        intradayGainSampleStore.reloadFromDefaults(for: selectedID)
+        WidgetBridge.publishCatalog(people: people, menuletPersonID: selectedID)
     }
 
     private func advanceTradingClock() {

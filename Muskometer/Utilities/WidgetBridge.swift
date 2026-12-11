@@ -3,20 +3,28 @@ import Foundation
 import WidgetKit
 #endif
 
-/// Codable mirror of the selected person + last paper-P/L snapshot for WidgetKit.
-/// Written by the main app; read (and optionally refreshed) by the widget extension.
-struct WidgetSharedPayload: Codable, Equatable, Sendable {
+/// Per-person catalog mirrored into the App Group for WidgetKit.
+/// Widgets pick a person via Edit Widget; the menu bar selection stays independent.
+struct WidgetCatalog: Codable, Equatable, Sendable {
+    var people: [String: WidgetPersonPayload]
+    /// Last person shown in the menu bar (informational only; widgets do not follow this).
+    var menuletPersonID: String
+    var publishedAt: Date
+
+    static let empty = WidgetCatalog(people: [:], menuletPersonID: "musk", publishedAt: .distantPast)
+}
+
+struct WidgetPersonPayload: Codable, Equatable, Sendable {
     var personID: String
     var displayName: String
     var possessiveName: String
     var tagline: String
     var holdings: [WidgetHoldingSpec]
     var snapshot: WidgetSnapshotPayload?
+    /// Full-density intraday samples (Yahoo 5m / live appends), capped like the menu bar store (400).
     var sparklineSamples: [GainSample]
-    var publishedAt: Date
 
-    /// Shown before the menu bar app publishes a real person selection.
-    static let placeholder = WidgetSharedPayload(
+    static let placeholder = WidgetPersonPayload(
         personID: "musk",
         displayName: "Elon Musk",
         possessiveName: "Elon's",
@@ -36,16 +44,20 @@ struct WidgetSharedPayload: Codable, Equatable, Sendable {
                 WidgetHoldingLine(symbol: "SPCX", displayName: "SpaceX", paperGain: 400_000_000, percentChange: 1.2)
             ]
         ),
-        sparklineSamples: placeholderSparklineSamples,
-        publishedAt: .now
+        sparklineSamples: densePlaceholderSparklineSamples
     )
 
-    /// Compact rising-then-dip series for Widget Gallery previews.
-    private static var placeholderSparklineSamples: [GainSample] {
-        let start = Date.now.addingTimeInterval(-6 * 60 * 60)
-        let gains: [Double] = [0, 0.2, 0.5, 0.35, 0.8, 1.0, 0.7, 1.1, 1.2].map { $0 * 1_000_000_000 }
-        return gains.enumerated().map { index, gain in
-            GainSample(timestamp: start.addingTimeInterval(Double(index) * 40 * 60), combinedPaperGain: gain)
+    /// ~5m spacing across a regular session so Widget Gallery previews match menulet density.
+    private static var densePlaceholderSparklineSamples: [GainSample] {
+        let start = Date.now.addingTimeInterval(-6.5 * 60 * 60)
+        let count = 78
+        return (0..<count).map { index in
+            let t = Double(index) / Double(count - 1)
+            let wave = sin(t * .pi * 2.4) * 0.15 + t
+            return GainSample(
+                timestamp: start.addingTimeInterval(Double(index) * 5 * 60),
+                combinedPaperGain: wave * 1_200_000_000
+            )
         }
     }
 }
@@ -72,63 +84,85 @@ struct WidgetSnapshotPayload: Codable, Equatable, Sendable {
     var lines: [WidgetHoldingLine]
 }
 
-enum WidgetBridge {
-    static let payloadKey = "widgetSharedPayload"
-    static let kind = "MuskometerTodayWidget"
+/// Legacy single-person payload (pre catalog). Migrated on first load.
+struct WidgetSharedPayload: Codable, Equatable, Sendable {
+    var personID: String
+    var displayName: String
+    var possessiveName: String
+    var tagline: String
+    var holdings: [WidgetHoldingSpec]
+    var snapshot: WidgetSnapshotPayload?
+    var sparklineSamples: [GainSample]
+    var publishedAt: Date
+}
 
-    static func load(defaults: UserDefaults = AppGroup.sharedDefaults) -> WidgetSharedPayload? {
-        guard let data = defaults.data(forKey: payloadKey) else { return nil }
+enum WidgetBridge {
+    static let catalogKey = "widgetCatalog"
+    static let legacyPayloadKey = "widgetSharedPayload"
+    static let kind = "MuskometerTodayWidget"
+    /// Match `IntradayGainSampleStore.maxSampleCount` — never downsample below the menu bar.
+    static let maxSparklineSamples = 400
+
+    static func loadCatalog(defaults: UserDefaults = AppGroup.sharedDefaults) -> WidgetCatalog {
+        if let data = defaults.data(forKey: catalogKey),
+           let catalog = try? JSONDecoder().decode(WidgetCatalog.self, from: data) {
+            return catalog
+        }
+        if let legacy = loadLegacyPayload(defaults: defaults) {
+            let person = WidgetPersonPayload(
+                personID: legacy.personID,
+                displayName: legacy.displayName,
+                possessiveName: legacy.possessiveName,
+                tagline: legacy.tagline,
+                holdings: legacy.holdings,
+                snapshot: legacy.snapshot,
+                sparklineSamples: Array(legacy.sparklineSamples.suffix(maxSparklineSamples))
+            )
+            return WidgetCatalog(
+                people: [legacy.personID: person],
+                menuletPersonID: legacy.personID,
+                publishedAt: legacy.publishedAt
+            )
+        }
+        return .empty
+    }
+
+    static func personPayload(
+        id: String,
+        defaults: UserDefaults = AppGroup.sharedDefaults
+    ) -> WidgetPersonPayload? {
+        loadCatalog(defaults: defaults).people[id]
+    }
+
+    static func saveCatalog(_ catalog: WidgetCatalog, defaults: UserDefaults = AppGroup.sharedDefaults) {
+        guard let data = try? JSONEncoder().encode(catalog) else { return }
+        defaults.set(data, forKey: catalogKey)
+        defaults.removeObject(forKey: legacyPayloadKey)
+    }
+
+    private static func loadLegacyPayload(defaults: UserDefaults) -> WidgetSharedPayload? {
+        guard let data = defaults.data(forKey: legacyPayloadKey) else { return nil }
         return try? JSONDecoder().decode(WidgetSharedPayload.self, from: data)
     }
 
-    static func save(_ payload: WidgetSharedPayload, defaults: UserDefaults = AppGroup.sharedDefaults) {
-        guard let data = try? JSONEncoder().encode(payload) else { return }
-        defaults.set(data, forKey: payloadKey)
-    }
-
-    /// Publishes person + holdings (+ optional live snapshot / sparkline) and asks WidgetKit to reload.
-    static func publish(
-        personID: String,
-        displayName: String,
-        possessiveName: String,
-        tagline: String,
-        holdings: [PortfolioHolding],
-        snapshot: GainsSnapshot?,
-        sparklineSamples: [GainSample],
+    /// Publishes every tracked person (holdings + full sparkline) so each widget instance can pick independently.
+    static func publishCatalog(
+        people: [WidgetPersonPayload],
+        menuletPersonID: String,
         defaults: UserDefaults = AppGroup.sharedDefaults,
         reloadTimelines: Bool = true
     ) {
-        let snapshotPayload: WidgetSnapshotPayload? = snapshot.map { snap in
-            WidgetSnapshotPayload(
-                combinedPaperGain: snap.combinedPaperGain,
-                combinedPercentChange: snap.combinedPercentChange,
-                combinedMarketValue: snap.combinedMarketValue,
-                lastUpdated: snap.lastUpdated,
-                isQuotable: snap.isQuotable,
-                lines: snap.holdings.map {
-                    WidgetHoldingLine(
-                        symbol: $0.symbol,
-                        displayName: $0.displayName,
-                        paperGain: $0.paperGain,
-                        percentChange: $0.quote.percentChange
-                    )
-                }
-            )
+        var map: [String: WidgetPersonPayload] = [:]
+        for var person in people {
+            person.sparklineSamples = Array(person.sparklineSamples.suffix(maxSparklineSamples))
+            map[person.personID] = person
         }
-
-        let payload = WidgetSharedPayload(
-            personID: personID,
-            displayName: displayName,
-            possessiveName: possessiveName,
-            tagline: tagline,
-            holdings: holdings.map {
-                WidgetHoldingSpec(symbol: $0.symbol, displayName: $0.displayName, shareCount: $0.shareCount)
-            },
-            snapshot: snapshotPayload,
-            sparklineSamples: sparklineSamples,
+        let catalog = WidgetCatalog(
+            people: map,
+            menuletPersonID: menuletPersonID,
             publishedAt: .now
         )
-        save(payload, defaults: defaults)
+        saveCatalog(catalog, defaults: defaults)
 
         guard reloadTimelines else { return }
         #if canImport(WidgetKit)
@@ -137,7 +171,6 @@ enum WidgetBridge {
     }
 
     /// Keeps samples for the current Eastern trading day (or the snapshot’s day when that is today).
-    /// Drops a prior session’s chart once the calendar day rolls, without hiding a still-valid same-day series.
     static func todaysSparklineSamples(
         from samples: [GainSample],
         now: Date = .now,
@@ -147,12 +180,18 @@ enum WidgetBridge {
         let calendar = easternCalendar()
         let today = dayKey(for: now, calendar: calendar)
         let matchingToday = samples.filter { dayKey(for: $0.timestamp, calendar: calendar) == today }
-        if !matchingToday.isEmpty { return matchingToday }
+        if !matchingToday.isEmpty {
+            return Array(matchingToday.suffix(maxSparklineSamples))
+        }
 
         guard let snapshot else { return [] }
         let snapDay = dayKey(for: snapshot.lastUpdated, calendar: calendar)
         guard snapDay == today else { return [] }
-        return samples.filter { dayKey(for: $0.timestamp, calendar: calendar) == snapDay }
+        return Array(
+            samples
+                .filter { dayKey(for: $0.timestamp, calendar: calendar) == snapDay }
+                .suffix(maxSparklineSamples)
+        )
     }
 
     static func dayKey(for date: Date, calendar: Calendar = easternCalendar()) -> String {
@@ -169,7 +208,6 @@ enum WidgetBridge {
         return calendar
     }
 
-    /// Builds a snapshot from Yahoo quotes using mirrored holdings (widget-side refresh).
     static func snapshot(
         from quotes: [StockQuote],
         holdings: [WidgetHoldingSpec],
@@ -207,6 +245,24 @@ enum WidgetBridge {
             lastUpdated: date,
             isQuotable: session.isQuotable,
             lines: lines
+        )
+    }
+
+    static func snapshotPayload(from snap: GainsSnapshot) -> WidgetSnapshotPayload {
+        WidgetSnapshotPayload(
+            combinedPaperGain: snap.combinedPaperGain,
+            combinedPercentChange: snap.combinedPercentChange,
+            combinedMarketValue: snap.combinedMarketValue,
+            lastUpdated: snap.lastUpdated,
+            isQuotable: snap.isQuotable,
+            lines: snap.holdings.map {
+                WidgetHoldingLine(
+                    symbol: $0.symbol,
+                    displayName: $0.displayName,
+                    paperGain: $0.paperGain,
+                    percentChange: $0.quote.percentChange
+                )
+            }
         )
     }
 }

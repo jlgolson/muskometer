@@ -155,7 +155,7 @@ This is intentional for v0.1.0 — no external holiday API. **Maintainers must e
 - **Sandboxed builds** (Xcode Debug/Release product and notarized Developer ID via `scripts/release.sh`): App Sandbox + `network.client` + Sparkle installer XPC mach-lookup (`Muskometer/Muskometer.entitlements`).
 - **Public release path** (`scripts/release.sh`): Developer ID–signed, notarized, sandboxed; Sparkle for updates. **Unsigned contributor fallback** (`scripts/package-dmg.sh`): `CODE_SIGNING_ALLOWED=NO` — no embedded entitlements. See [SECURITY.md](../SECURITY.md) and [RELEASE.md](RELEASE.md).
 - Ownership counts, issuer outstanding, refresh interval, display mode, parity card toggle, launch-at-login → **UserDefaults**.
-- Selected person + holdings + latest paper-P/L snapshot + sparkline samples → **App Group** (`group.org.muskometer.app`) via `WidgetBridge` for Desktop widgets. Person selection stays in the menu bar app (glanceable widgets; no interactive person picker).
+- Per-person holdings + paper-P/L snapshot + full-density sparkline samples → **App Group** (`group.org.muskometer.app`) via `WidgetBridge` catalog. Each Desktop widget picks its person in Edit Widget (`AppIntentConfiguration`); the menu bar selection stays independent. Widgets also hydrate Yahoo 5m day charts so medium/large sparklines match menulet fidelity.
 - No local database, no analytics SDK, no API keys.
 
 ## Testing strategy

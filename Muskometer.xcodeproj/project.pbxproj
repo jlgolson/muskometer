@@ -109,6 +109,10 @@
 		W1000000000000000000002F /* IntradayPriceSeries.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000060 /* IntradayPriceSeries.swift */; };
 		W10000000000000000000031 /* MergerMarketCapParity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000051 /* MergerMarketCapParity.swift */; };
 		W10000000000000000000032 /* WidgetSparklineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = W20000000000000000000015 /* WidgetSparklineView.swift */; };
+		W10000000000000000000033 /* WidgetPersonConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = W20000000000000000000016 /* WidgetPersonConfiguration.swift */; };
+		W10000000000000000000034 /* SparklineHydrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000061 /* SparklineHydrator.swift */; };
+		W10000000000000000000035 /* TrackedPersonProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000023 /* TrackedPersonProfile.swift */; };
+		W10000000000000000000036 /* SPCXHoldings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000001D /* SPCXHoldings.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -202,6 +206,7 @@
 		W20000000000000000000014 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		W30000000000000000000001 /* MuskometerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MuskometerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		W20000000000000000000015 /* WidgetSparklineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSparklineView.swift; sourceTree = "<group>"; };
+		W20000000000000000000016 /* WidgetPersonConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetPersonConfiguration.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -437,6 +442,7 @@
 				W20000000000000000000010 /* MuskometerWidgetBundle.swift */,
 				W20000000000000000000011 /* MuskometerTodayWidget.swift */,
 				W20000000000000000000015 /* WidgetSparklineView.swift */,
+				W20000000000000000000016 /* WidgetPersonConfiguration.swift */,
 				W20000000000000000000014 /* Assets.xcassets */,
 				W20000000000000000000012 /* Info.plist */,
 				W20000000000000000000013 /* MuskometerWidget.entitlements */,
@@ -680,6 +686,7 @@
 				W10000000000000000000010 /* MuskometerWidgetBundle.swift in Sources */,
 				W10000000000000000000011 /* MuskometerTodayWidget.swift in Sources */,
 				W10000000000000000000032 /* WidgetSparklineView.swift in Sources */,
+				W10000000000000000000033 /* WidgetPersonConfiguration.swift in Sources */,
 				W10000000000000000000023 /* GainSparklineView.swift in Sources */,
 				W10000000000000000000020 /* CurrencyFormatter.swift in Sources */,
 				W10000000000000000000021 /* GainSummaryFormatter.swift in Sources */,
@@ -697,6 +704,7 @@
 				W1000000000000000000002E /* WidgetBridge.swift in Sources */,
 				W10000000000000000000031 /* MergerMarketCapParity.swift in Sources */,
 				W1000000000000000000002F /* IntradayPriceSeries.swift in Sources */,
+				W10000000000000000000034 /* SparklineHydrator.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

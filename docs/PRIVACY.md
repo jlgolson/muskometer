@@ -4,7 +4,7 @@ Muskometer is designed to be a **local, read-only** menu bar utility. It does no
 
 ## What stays on your Mac
 
-Preferences are stored in **UserDefaults** under the app bundle ID (`org.muskometer.app`). A mirrored snapshot of the selected person, holdings, today’s paper P/L, and sparkline samples is also written to the **App Group** (`group.org.muskometer.app`) so Desktop widgets can show the same numbers without leaving your Mac:
+Preferences are stored in **UserDefaults** under the app bundle ID (`org.muskometer.app`). A mirrored catalog of each tracked person’s holdings, today’s paper P/L, and sparkline samples is also written to the **App Group** (`group.org.muskometer.app`) so Desktop widgets can show those numbers without leaving your Mac (each widget instance chooses its own person in Edit Widget):
 
 - TSLA and SPCX share counts (including SEC-synced ownership defaults)
 - Issuer shares outstanding for market-cap parity (company totals, separate from ownership)

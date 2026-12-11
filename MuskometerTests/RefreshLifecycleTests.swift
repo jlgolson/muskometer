@@ -170,6 +170,46 @@ final class GainsViewModelMergerParityPresentationTests: XCTestCase {
         XCTAssertNil(viewModel.mergerParityPresentation)
         XCTAssertEqual(viewModel.snapshot?.holdings.first?.shareCount, 883_639_198)
     }
+
+    func testSelectPersonRestoresElonSparklineSamples() async throws {
+        let suiteName = "MuskometerTests-person-sparkline-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        let settings = AppSettings(defaults: defaults)
+
+        let rth = try EasternTestDates.date(year: 2026, month: 6, day: 30, hour: 11)
+        let calendar = EasternTestDates.calendar()
+        let store = IntradayGainSampleStore(
+            defaults: defaults,
+            calendar: calendar,
+            marketHours: FixedMarketHours(isOpen: true),
+            now: { rth }
+        )
+        store.append(personID: TrackedPersonProfile.musk.id, combinedPaperGain: 1_000_000, at: rth)
+        store.append(personID: TrackedPersonProfile.musk.id, combinedPaperGain: 2_000_000, at: rth.addingTimeInterval(60))
+
+        let stock = FilteringMockStockService(quotes: [
+            StockQuote(symbol: "TSLA", displayName: "Tesla", currentPrice: 100, previousClose: 90, currency: "USD"),
+            StockQuote(symbol: "SPCX", displayName: "SpaceX", currentPrice: 50, previousClose: 40, currency: "USD"),
+            StockQuote(symbol: "NVDA", displayName: "NVIDIA", currentPrice: 120, previousClose: 110, currency: "USD"),
+        ])
+        let viewModel = GainsViewModel(
+            settings: settings,
+            stockService: stock,
+            outstandingSyncServiceFactory: { MockIssuerOutstandingSyncService(result: [:]) },
+            intradayGainSampleStore: store,
+            dateProvider: { rth }
+        )
+
+        viewModel.start()
+        XCTAssertEqual(viewModel.intradaySamples.count, 2)
+
+        viewModel.selectPerson(id: TrackedPersonProfile.huang.id)
+        XCTAssertTrue(viewModel.intradaySamples.isEmpty, "Huang has no sparkline samples yet")
+
+        viewModel.selectPerson(id: TrackedPersonProfile.musk.id)
+        XCTAssertEqual(viewModel.intradaySamples.map(\.combinedPaperGain), [1_000_000, 2_000_000])
+    }
 }
 
 @MainActor

@@ -82,7 +82,12 @@ struct SettingsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This clears share counts, alerts, daily records, sparkline samples, milestones, and other preferences for the current person.")
+            Text("This clears share counts, alerts, daily records, sparkline samples, milestones, and other preferences for \(settings.selectedProfile.displayName).")
+        }
+        .onChange(of: settings.selectedPersonID) { _, _ in
+            // Person is chosen from the popover tagline Menu; keep Holdings fields in sync.
+            syncTextFieldsFromSettings()
+            shareErrors = [:]
         }
     }
 
@@ -167,21 +172,6 @@ struct SettingsView: View {
 
     private var generalTab: some View {
         VStack(alignment: .leading, spacing: 14) {
-            groupedCard {
-                Picker("Person", selection: personSelection) {
-                    ForEach(TrackedPersonProfile.registry) { profile in
-                        Text(profile.displayName).tag(profile.id)
-                    }
-                }
-                .pickerStyle(.menu)
-                .accessibilityLabel("Person")
-                .accessibilityHint("Choose whose holdings appear in the menu bar and popover.")
-
-                Text("Holdings, quotes, alerts, and daily records follow the selected person.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
             groupedCard {
                 Toggle("Launch at login", isOn: $settings.launchAtLogin)
 
@@ -433,21 +423,6 @@ struct SettingsView: View {
             return "Beneficial ownership \(settings.selectedProfile.possessiveName) filings report (direct + trusts); SpaceX also counts vested options. Performance awards excluded until milestones."
         }
         return "Beneficial ownership \(settings.selectedProfile.possessiveName) filings report, including trusts and other indirect holdings when disclosed."
-    }
-
-    private var personSelection: Binding<String> {
-        Binding(
-            get: { settings.selectedPersonID },
-            set: { newValue in
-                if let viewModel {
-                    viewModel.selectPerson(id: newValue)
-                } else {
-                    settings.selectPerson(id: newValue)
-                }
-                syncTextFieldsFromSettings()
-                shareErrors = [:]
-            }
-        )
     }
 
     private func notificationToggle(_ threshold: GainNotificationThreshold, viewModel: GainsViewModel) -> some View {

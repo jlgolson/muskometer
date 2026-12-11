@@ -100,6 +100,8 @@ final class GainsViewModel {
     func start() {
         guard !hasStarted else { return }
         hasStarted = true
+        // Surface last RTH sparkline before the first quote returns (overnight / person switch).
+        syncIntradaySamplesFromStore()
         let token = lifecycle
         let sleep = sleeper
         // Capture the observed session before any network suspension. The timer owns

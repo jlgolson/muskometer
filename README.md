@@ -35,7 +35,7 @@ Select the **Muskometer** scheme, **My Mac**, press **⌘R**.
 - **Menu bar label** — combined daily paper gain, percent change, split view, or **total worth** across TSLA and SPCX
 - **Trend icon toggle** — optional chart icon beside the label; hide it for text only
 - **Popover** — selected person’s ownership total, per-stock price, **Today's Gain/Loss** labels, combined total, market status
-- **Person picker** — Settings → General switches whose holdings drive the menu bar and popover (persists across launches)
+- **Person picker** — click the popover tagline to switch whose holdings drive the menu bar and popover (persists across launches)
 - **Market-cap parity card** — optional “If Tesla had SpaceX's market cap” implied TSLA $/share (toggle in Settings)
 - **Auto-refresh** — during regular US trading hours (9:30 AM–4:00 PM ET)
 - **Share** — copy an image card or text summary (configurable in Settings)

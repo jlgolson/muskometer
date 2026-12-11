@@ -1,6 +1,6 @@
 # Holdings and quotes
 
-Muskometer tracks paper gains for a **selected person**. Elon Musk is the default. Settings → General → **Person** switches whose holdings and quotes drive the menu bar and popover. The choice persists across launches.
+Muskometer tracks paper gains for a **selected person**. Elon Musk is the default. The popover tagline (“What’s … up to today?”) is a **Person** menu that switches whose holdings and quotes drive the menu bar and popover. The choice persists across launches.
 
 Ownership means **beneficial ownership the person controls and reports** — direct common plus trusts/indirect holdings when disclosed. It is **not** limited to freely sellable shares.
 

@@ -117,6 +117,32 @@ enum WidgetBridge {
         #endif
     }
 
+    /// Keeps only samples whose Eastern trading-day key matches `now`.
+    /// Stops a prior session’s chart from showing beside a fresh day’s P/L when the app is closed overnight.
+    static func todaysSparklineSamples(
+        from samples: [GainSample],
+        now: Date = .now
+    ) -> [GainSample] {
+        guard !samples.isEmpty else { return [] }
+        let calendar = easternCalendar()
+        let today = dayKey(for: now, calendar: calendar)
+        return samples.filter { dayKey(for: $0.timestamp, calendar: calendar) == today }
+    }
+
+    static func dayKey(for date: Date, calendar: Calendar = easternCalendar()) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+
+    static func easternCalendar() -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = EasternTimeZone.americaNewYork
+        return calendar
+    }
+
     /// Builds a snapshot from Yahoo quotes using mirrored holdings (widget-side refresh).
     static func snapshot(
         from quotes: [StockQuote],

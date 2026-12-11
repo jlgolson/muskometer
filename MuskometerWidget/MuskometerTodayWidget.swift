@@ -39,8 +39,7 @@ struct MuskometerTimelineProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (MuskometerTimelineEntry) -> Void) {
-        let payload = WidgetBridge.load() ?? .placeholder
-        completion(MuskometerTimelineEntry(date: .now, payload: payload, isPlaceholder: context.isPreview))
+        completion(MuskometerTimelineEntry(date: .now, payload: displayPayload(), isPlaceholder: context.isPreview))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<MuskometerTimelineEntry>) -> Void) {
@@ -51,27 +50,43 @@ struct MuskometerTimelineProvider: TimelineProvider {
         }
     }
 
+    /// App Group payload is app-owned. Widget may refresh quotes for display only — never write back.
     private func makeEntry() async -> MuskometerTimelineEntry {
-        var payload = WidgetBridge.load() ?? .placeholder
-        if !payload.holdings.isEmpty {
-            if let refreshed = await refreshSnapshot(for: payload) {
-                payload.snapshot = refreshed
-                payload.publishedAt = .now
-                WidgetBridge.save(payload)
-            }
+        let baseline = displayPayload()
+        let personID = baseline.personID
+        let holdings = baseline.holdings
+
+        var refreshed: WidgetSnapshotPayload?
+        if !holdings.isEmpty {
+            refreshed = await refreshSnapshot(holdings: holdings)
+        }
+
+        // Re-load after the await so a mid-flight person switch from the app wins.
+        var payload = displayPayload()
+        if let refreshed, payload.personID == personID {
+            payload.snapshot = refreshed
         }
         return MuskometerTimelineEntry(date: .now, payload: payload, isPlaceholder: false)
     }
 
-    private func refreshSnapshot(for payload: WidgetSharedPayload) async -> WidgetSnapshotPayload? {
-        let symbols = payload.holdings.map(\.symbol)
+    private func displayPayload(now: Date = .now) -> WidgetSharedPayload {
+        var payload = WidgetBridge.load() ?? .placeholder
+        payload.sparklineSamples = WidgetBridge.todaysSparklineSamples(
+            from: payload.sparklineSamples,
+            now: now
+        )
+        return payload
+    }
+
+    private func refreshSnapshot(holdings: [WidgetHoldingSpec]) async -> WidgetSnapshotPayload? {
+        let symbols = holdings.map(\.symbol)
         guard !symbols.isEmpty else { return nil }
         do {
             let service = YahooFinanceStockPriceService()
             let quotes = try await service.fetchQuotes(for: symbols)
             let now = Date.now
             let session = MarketHoursService().currentSession(at: now)
-            return WidgetBridge.snapshot(from: quotes, holdings: payload.holdings, at: now, session: session)
+            return WidgetBridge.snapshot(from: quotes, holdings: holdings, at: now, session: session)
         } catch {
             return nil
         }

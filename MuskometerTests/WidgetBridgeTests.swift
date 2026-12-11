@@ -81,4 +81,17 @@ final class WidgetBridgeTests: XCTestCase {
         XCTAssertFalse(AppURLs.isWidgetOpenURL(URL(string: "https://muskometer.org")!))
         XCTAssertFalse(AppURLs.isWidgetOpenURL(URL(string: "muskometer://settings")!))
     }
+
+    func testTodaysSparklineSamplesDropsPriorTradingDay() {
+        let calendar = WidgetBridge.easternCalendar()
+        let todayNoon = calendar.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 12))!
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: todayNoon)!
+        let samples = [
+            GainSample(timestamp: yesterday, combinedPaperGain: -100),
+            GainSample(timestamp: todayNoon, combinedPaperGain: 250)
+        ]
+        let filtered = WidgetBridge.todaysSparklineSamples(from: samples, now: todayNoon)
+        XCTAssertEqual(filtered.count, 1)
+        XCTAssertEqual(filtered.first?.combinedPaperGain, 250)
+    }
 }

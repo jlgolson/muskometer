@@ -25,7 +25,7 @@ The update feed is `https://muskometer.org/appcast.xml` (from `docs/appcast.xml`
 
 Muskometer is a **menu bar app** — there is no Dock icon.
 
-Look for the gain label in the **top-right** of your screen (e.g. `+$46.6B`). Click it to open the popover with per-stock details, refresh, and settings.
+Look for the gain label in the **top-right** of your screen (e.g. `+$46.6B`). Click it to open the popover with per-stock details, refresh, and settings. Elon is the default — click the tagline (“What’s … up to today?”) to follow Zuckerberg, Bezos, Page, Brin, Dell, Ballmer, Ellison, or Huang instead.
 
 If you don't see it, other menu bar items may be hiding it — click the **◀** overflow chevron on the right side of the menu bar.
 

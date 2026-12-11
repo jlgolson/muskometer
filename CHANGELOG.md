@@ -6,20 +6,22 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-10
+
+Track more people from the menu bar — Elon stays the default.
+
 ### Added
 
-- **Person picker** — popover tagline (“What’s … up to today?”) is a native macOS Menu for nine people (Elon default); holdings, quotes, alerts, records, and sparkline samples follow the selection and persist across launches
-- **Ownership seeds** for Zuckerberg (META), Bezos (AMZN), Page/Brin (GOOGL), Dell (DELL), Ballmer (MSFT), Ellison (ORCL), and Huang (NVDA), documented in `docs/HOLDINGS.md`
+- **Person picker** — click the popover tagline (“What’s … up to today?”) to switch among Elon Musk (default), Mark Zuckerberg, Jeff Bezos, Larry Page, Sergey Brin, Michael Dell, Steve Ballmer, Larry Ellison, and Jensen Huang. Holdings, quotes, alerts, and charts follow the choice and remember it next launch
+- **Ownership seeds** for META, AMZN, GOOGL, DELL, MSFT, ORCL, and NVDA (documented in `docs/HOLDINGS.md`)
 
 ### Changed
 
-- **Elon-only chrome** — Tesla↔SpaceX market-cap parity card and SEC Form 4 reconstruction stay on Elon; other people use seeded defaults without dead SpaceX UI
-- **Ownership overrides** — share counts are stored per person + ticker so Page and Brin no longer share a single GOOGL override; issuer outstanding stays shared by ticker
-- **Sparkline hydration** — on launch (and person switch), today’s sparkline is filled from Yahoo 5m day-chart history; Elon stacks TSLA+SPCX paper gains, others use one ticker
-- **Person Menu chevron** — tagline Menu relies on the system trailing chevron only (no duplicate indicator)
-- **Stable popover anchor** — while the MenuBarExtra popover is open, the status-item title is frozen (content-sized, no invisible padding) so person switch / quote updates cannot resize the menulet and slide the window; the label refreshes when the popover closes
-- **Today label** — “Combined today” only when a person has multiple holdings (Elon); single-ticker people show “Today”
-- **Day’s swing** — sparkline caption renamed from Range; values read `−$X to +$Y` (words, not a hyphen between signed amounts)
+- **Elon-only extras** — Tesla↔SpaceX market-cap parity and SEC Form 4 auto-sync stay on Elon; other people use seeded share counts without SpaceX UI
+- **Today’s chart** — the sparkline fills from the day’s market history on launch (Elon stacks TSLA + SPCX; others use one ticker)
+- **Clearer labels** — single-ticker people see “Today”; multi-holding Elon keeps “Combined today”. Sparkline caption is “Day’s swing −$X to +$Y”
+- **Steady popover** — switching people while the popover is open no longer slides the window sideways
+- Version **0.2.0** (build **31**)
 
 ## [0.1.9] - 2026-12-02
 

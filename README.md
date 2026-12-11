@@ -2,7 +2,7 @@
 
 **What's Elon up to today?**
 
-A lightweight native macOS menu bar app that tracks daily **paper gains** for Elon Musk (TSLA + SPCX by default) and other major founders/CEOs, using live Yahoo Finance quotes.
+A lightweight native macOS menu bar app that tracks daily **paper gains**. **Elon Musk** (TSLA + SPCX) is the default; click the popover tagline to switch to Mark Zuckerberg, Jeff Bezos, Larry Page, Sergey Brin, Michael Dell, Steve Ballmer, Larry Ellison, or Jensen Huang. Live Yahoo Finance quotes.
 
 🌐 **[muskometer.org](https://muskometer.org)** · 📦 **[github.com/jlgolson/muskometer](https://github.com/jlgolson/muskometer)**
 
@@ -32,11 +32,11 @@ Select the **Muskometer** scheme, **My Mac**, press **⌘R**.
 
 ## Features
 
-- **Menu bar label** — combined daily paper gain, percent change, split view, or **total worth** across TSLA and SPCX
+- **Menu bar label** — daily paper gain, percent change, split view, or **total worth** for the selected person
 - **Trend icon toggle** — optional chart icon beside the label; hide it for text only
-- **Popover** — selected person’s ownership total, per-stock price, **Today's Gain/Loss** labels, combined total, market status
-- **Person picker** — click the popover tagline to switch whose holdings drive the menu bar and popover (persists across launches)
-- **Market-cap parity card** — optional “If Tesla had SpaceX's market cap” implied TSLA $/share (toggle in Settings)
+- **Popover** — selected person’s ownership total, per-stock price, today’s gain, market status, and sparkline
+- **Person picker** — click the tagline (“What’s … up to today?”) to switch among Elon (default), Zuckerberg, Bezos, Page, Brin, Dell, Ballmer, Ellison, and Huang; the choice persists
+- **Market-cap parity card** — Elon only: optional “If Tesla had SpaceX's market cap” implied TSLA $/share (toggle in Settings)
 - **Auto-refresh** — during regular US trading hours (9:30 AM–4:00 PM ET)
 - **Share** — copy an image card or text summary (configurable in Settings)
 - **Launch at login** — always-on menu bar utility

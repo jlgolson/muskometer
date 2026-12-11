@@ -258,9 +258,16 @@ struct PopoverContentView: View {
     }
 
     private func combinedCard(_ snapshot: GainsSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let todayTitle = GainSummaryFormatter.todaySectionTitle(holdingCount: snapshot.holdings.count)
+        let gainA11y = snapshot.holdings.count > 1
+            ? "Combined paper gain or loss today"
+            : "Paper gain or loss today"
+        let percentA11y = snapshot.holdings.count > 1
+            ? "Combined percent change today"
+            : "Percent change today"
+        return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Combined today")
+                Text(todayTitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -271,7 +278,7 @@ struct PopoverContentView: View {
                         .foregroundStyle(combinedColor(snapshot))
                         .contentTransition(.numericText())
                         .animation(.smooth(duration: 0.25), value: snapshot.combinedPaperGain)
-                        .accessibilityLabel("Combined paper gain or loss today")
+                        .accessibilityLabel(gainA11y)
                         .accessibilityValue(CurrencyFormatter.formatCurrency(snapshot.combinedPaperGain))
 
                     Spacer(minLength: 0)
@@ -281,7 +288,7 @@ struct PopoverContentView: View {
                         .foregroundStyle(combinedColor(snapshot))
                         .contentTransition(.numericText())
                         .animation(.smooth(duration: 0.25), value: snapshot.combinedPercentChange)
-                        .accessibilityLabel("Combined percent change today")
+                        .accessibilityLabel(percentA11y)
                         .accessibilityValue(CurrencyFormatter.formatPercent(snapshot.combinedPercentChange))
                 }
 

@@ -60,7 +60,7 @@ struct ShareCardView: View {
 
     private var combinedBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Combined today")
+            Text(GainSummaryFormatter.todaySectionTitle(holdingCount: snapshot.holdings.count))
                 .font(.system(size: 12, weight: .medium, design: .rounded))
                 .foregroundStyle(muted)
 

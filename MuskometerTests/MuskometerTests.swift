@@ -1305,6 +1305,9 @@ final class GainSummaryFormatterTests: XCTestCase {
         XCTAssertEqual(GainSummaryFormatter.todaysGainLossLabel(for: 1), "Today's Gain")
         XCTAssertEqual(GainSummaryFormatter.todaysGainLossLabel(for: -1), "Today's Loss")
         XCTAssertEqual(GainSummaryFormatter.todaysGainLossLabel(for: 0), "Today's Gain/Loss")
+        XCTAssertEqual(GainSummaryFormatter.todaySectionTitle(holdingCount: 2), "Combined today")
+        XCTAssertEqual(GainSummaryFormatter.todaySectionTitle(holdingCount: 1), "Today")
+        XCTAssertEqual(GainSummaryFormatter.todaySectionTitle(holdingCount: 0), "Today")
     }
 
     func testFormatOmitsLegalDisclaimer() {

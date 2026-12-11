@@ -18,6 +18,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 - **Sparkline hydration** — on launch (and person switch), today’s sparkline is filled from Yahoo 5m day-chart history; Elon stacks TSLA+SPCX paper gains, others use one ticker
 - **Person Menu chevron** — tagline Menu relies on the system trailing chevron only (no duplicate indicator)
 - **Stable popover anchor** — while the MenuBarExtra popover is open, the status-item title is frozen (content-sized, no invisible padding) so person switch / quote updates cannot resize the menulet and slide the window; the label refreshes when the popover closes
+- **Today label** — “Combined today” only when a person has multiple holdings (Elon); single-ticker people show “Today”
 
 ## [0.1.9] - 2026-12-02
 

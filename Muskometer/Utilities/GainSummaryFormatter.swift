@@ -7,6 +7,11 @@ enum GainSummaryFormatter {
         return "Today's Gain/Loss"
     }
 
+    /// Section title above the day’s paper P&L: “Combined today” only when multiple holdings.
+    static func todaySectionTitle(holdingCount: Int) -> String {
+        holdingCount > 1 ? "Combined today" : "Today"
+    }
+
     static func format(_ snapshot: GainsSnapshot, parity: MergerParityPresentation? = nil) -> String {
         let combined = CurrencyFormatter.formatCurrency(snapshot.combinedPaperGain)
         let percent = CurrencyFormatter.formatPercent(snapshot.combinedPercentChange)

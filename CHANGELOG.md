@@ -15,6 +15,8 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 - **Elon-only chrome** — Tesla↔SpaceX market-cap parity card and SEC Form 4 reconstruction stay on Elon; other people use seeded defaults without dead SpaceX UI
 - **Ownership overrides** — share counts are stored per person + ticker so Page and Brin no longer share a single GOOGL override; issuer outstanding stays shared by ticker
+- **Sparkline hydration** — on launch (and person switch), today’s sparkline is filled from Yahoo 5m day-chart history; Elon stacks TSLA+SPCX paper gains, others use one ticker
+- **Person Menu chevron** — tagline Menu relies on the system trailing chevron only (no duplicate indicator)
 
 ## [0.1.9] - 2026-12-02
 

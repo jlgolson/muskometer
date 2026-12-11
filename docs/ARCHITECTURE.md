@@ -20,7 +20,8 @@ Muskometer is a native macOS **menu bar utility** built with SwiftUI (`MenuBarEx
 |------|---------|
 | `App/MuskometerApp.swift` | `MenuBarExtra`, commands, settings window |
 | `ViewModels/GainsViewModel.swift` | Core state machine + refresh loop + parity presentation |
-| `Services/YahooFinanceStockPriceService.swift` | Chart API → `StockQuote` |
+| `Services/YahooFinanceStockPriceService.swift` | Chart API → `StockQuote` + 5m day series for sparkline hydration |
+| `Utilities/SparklineHydrator.swift` | Stacks per-symbol day closes into combined paper-gain samples |
 | `Services/SECHoldingsSyncService.swift` | EDGAR Form 4 → TSLA/SPCX **ownership** share counts |
 | `Services/IssuerOutstandingSyncService.swift` | SEC companyfacts → issuer shares outstanding (best-effort) |
 | `Services/CompanyFactsOutstandingResolver.swift` | Pure companyfacts JSON → point-in-time outstanding (rejects WASO) |
@@ -112,7 +113,7 @@ Companyfacts retains accession/form metadata and selects the latest eligible pre
 
 ## Refresh and notification lifecycle
 
-1. `start()` schedules initial quotes immediately using current settings and begins one independent current-lifecycle SEC synchronization. SEC still follows the daily success/attempt backoff; a slow SEC endpoint cannot delay quotes or the trading clock.
+1. `start()` schedules initial quotes immediately using current settings, begins one independent current-lifecycle SEC synchronization, and best-effort hydrates today’s sparkline from Yahoo 5m day-chart history (Elon: stacked TSLA+SPCX paper gains; others: one ticker). SEC still follows the daily success/attempt backoff; a slow SEC endpoint cannot delay quotes or the trading clock.
 2. During regular hours, a separate timer sleeps the settings interval, capped at the time remaining to close. A complete accepted ownership change requests at most one additional quote refresh; unchanged counts do not refetch. Quote acceptance uses current holdings and rejects superseded generations or lifecycles.
 3. Accepted snapshots synchronously commit records, chart samples, milestone state, and all threshold observations before notification delivery can suspend. The chart retains its 400-sample cap. Gain delivery uses `observeUpdate` and background workers; returning from `refresh()` does **not** mean gain notifications have finished. The compatible `processUpdate(...) async` API remains available for direct callers that await delivery.
 4. For each person/preset, the polling notification path keeps one physical delivery worker and one replaceable latest pending claim. Crossing/lifecycle identities protect rearm, retry, reset, disabling, and day rollover from stale completions. A failed current crossing retries on a later accepted above-threshold observation; it does not spin. Canceled workers retain their slot until the transport actually returns.

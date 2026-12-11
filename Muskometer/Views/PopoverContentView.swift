@@ -83,7 +83,7 @@ struct PopoverContentView: View {
             Text("Muskometer")
                 .font(.system(.title3, design: .rounded, weight: .bold))
 
-            // Native macOS Menu — tagline is the control; chevron marks it as a chooser (HIG).
+            // Native macOS Menu — tagline is the control; system provides the single trailing chevron.
             Menu {
                 Picker("Person", selection: personSelection) {
                     ForEach(TrackedPersonProfile.registry) { profile in
@@ -93,14 +93,9 @@ struct PopoverContentView: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
             } label: {
-                HStack(spacing: 4) {
-                    Text(viewModel.settings.selectedProfile.tagline)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "chevron.down")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
+                Text(viewModel.settings.selectedProfile.tagline)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             .menuStyle(.borderlessButton)
             .padding(.leading, -4)

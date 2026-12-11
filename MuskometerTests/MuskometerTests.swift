@@ -407,6 +407,71 @@ final class YahooFinanceStockPriceServiceTests: XCTestCase {
         XCTAssertEqual(quotes.first?.currentPrice, 250)
     }
 
+    func testFetchIntradaySeriesParsesFiveMinuteCloses() async throws {
+        MockURLProtocol.requestHandler = { request in
+            XCTAssertEqual(request.url?.query?.contains("interval=5m"), true)
+            XCTAssertEqual(request.url?.query?.contains("range=1d"), true)
+            let body = Self.intradayChartJSON(
+                chartPreviousClose: 245,
+                timestamps: [1_700_000_000, 1_700_000_300],
+                closes: [246.5, 247.0]
+            )
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: nil
+            )!
+            return (response, body)
+        }
+
+        let service = YahooFinanceStockPriceService(
+            session: session,
+            marketHours: FixedMarketHours(session: .regular)
+        )
+        let series = try await service.fetchIntradaySeries(for: ["TSLA"])
+        let tsla = try XCTUnwrap(series["TSLA"])
+        XCTAssertEqual(tsla.previousClose, 245)
+        XCTAssertEqual(tsla.points.map(\.price), [246.5, 247.0])
+        XCTAssertEqual(
+            tsla.points.map(\.timestamp),
+            [
+                Date(timeIntervalSince1970: 1_700_000_000),
+                Date(timeIntervalSince1970: 1_700_000_300),
+            ]
+        )
+    }
+
+    private static func intradayChartJSON(
+        chartPreviousClose: Double,
+        timestamps: [Int],
+        closes: [Double?]
+    ) -> Data {
+        let closeJSON = closes.map { value -> String in
+            if let value { return String(value) }
+            return "null"
+        }.joined(separator: ", ")
+        let timestampJSON = timestamps.map(String.init).joined(separator: ", ")
+        return """
+        {
+          "chart": {
+            "result": [{
+              "meta": {
+                "currency": "USD",
+                "chartPreviousClose": \(chartPreviousClose)
+              },
+              "timestamp": [\(timestampJSON)],
+              "indicators": {
+                "quote": [{
+                  "close": [\(closeJSON)]
+                }]
+              }
+            }]
+          }
+        }
+        """.data(using: .utf8)!
+    }
+
     private static func chartJSON(
         shortName: String,
         regularMarketPrice: Double,
@@ -1540,6 +1605,123 @@ final class IntradayGainSampleStoreTests: XCTestCase {
         XCTAssertEqual(samples.count, 1)
         XCTAssertEqual(samples.first?.combinedPaperGain, 50_000_000_000)
         XCTAssertEqual(samples.first?.timestamp, monday)
+    }
+
+    func testReplaceSamplesHydratesAndPersists() throws {
+        let suiteName = "MuskometerTests-intraday-hydrate-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        let open = try easternDate(year: 2026, month: 6, day: 30, hour: 11)
+        let store = IntradayGainSampleStore(
+            defaults: defaults,
+            calendar: calendar,
+            marketHours: FixedMarketHours(isOpen: false),
+            now: { open }
+        )
+
+        let t0 = try easternDate(year: 2026, month: 6, day: 30, hour: 9, minute: 35)
+        let t1 = try easternDate(year: 2026, month: 6, day: 30, hour: 10)
+        store.replaceSamples(
+            [
+                GainSample(timestamp: t0, combinedPaperGain: 1_000_000),
+                GainSample(timestamp: t1, combinedPaperGain: 2_000_000),
+            ],
+            personID: "musk",
+            dayKey: "2026-06-30"
+        )
+
+        XCTAssertEqual(store.loadSamples(for: "musk").map(\.combinedPaperGain), [1_000_000, 2_000_000])
+
+        let reloaded = IntradayGainSampleStore(
+            defaults: defaults,
+            calendar: calendar,
+            marketHours: FixedMarketHours(isOpen: false),
+            now: { open }
+        )
+        XCTAssertEqual(reloaded.loadSamples(for: "musk").map(\.combinedPaperGain), [1_000_000, 2_000_000])
+    }
+
+    func testReplaceSamplesIgnoresEmpty() throws {
+        let (store, _) = makeStore(isMarketOpen: true)
+        let date = try easternDate(year: 2026, month: 6, day: 30, hour: 11)
+        store.append(personID: "musk", combinedPaperGain: 9, at: date)
+        store.replaceSamples([], personID: "musk", dayKey: "2026-06-30")
+        XCTAssertEqual(store.samples.map(\.combinedPaperGain), [9])
+    }
+}
+
+final class SparklineHydratorTests: XCTestCase {
+    func testSingleTickerPaperGainSeries() {
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        let t1 = Date(timeIntervalSince1970: 1_060)
+        let series = IntradayPriceSeries(
+            symbol: "NVDA",
+            previousClose: 100,
+            points: [
+                .init(timestamp: t0, price: 101),
+                .init(timestamp: t1, price: 103),
+            ]
+        )
+
+        let samples = SparklineHydrator.combinedSamples(
+            holdings: [(symbol: "NVDA", shareCount: 1_000)],
+            seriesBySymbol: ["NVDA": series]
+        )
+
+        XCTAssertEqual(samples.map(\.combinedPaperGain), [1_000, 3_000])
+        XCTAssertEqual(samples.map(\.timestamp), [t0, t1])
+    }
+
+    func testElonStackedTSLAAndSPCXPaperGains() {
+        let t0 = Date(timeIntervalSince1970: 2_000)
+        let t1 = Date(timeIntervalSince1970: 2_060)
+        let t2 = Date(timeIntervalSince1970: 2_120)
+        let tsla = IntradayPriceSeries(
+            symbol: "TSLA",
+            previousClose: 200,
+            points: [
+                .init(timestamp: t0, price: 201),
+                .init(timestamp: t2, price: 203),
+            ]
+        )
+        let spcx = IntradayPriceSeries(
+            symbol: "SPCX",
+            previousClose: 50,
+            points: [
+                .init(timestamp: t1, price: 51),
+                .init(timestamp: t2, price: 52),
+            ]
+        )
+
+        let samples = SparklineHydrator.combinedSamples(
+            holdings: [
+                (symbol: "TSLA", shareCount: 10),
+                (symbol: "SPCX", shareCount: 100),
+            ],
+            seriesBySymbol: ["TSLA": tsla, "SPCX": spcx]
+        )
+
+        // t0: only TSLA known → skipped until both have a price
+        // t1: TSLA forward-filled 201, SPCX 51 → 10*(201-200) + 100*(51-50) = 10 + 100 = 110
+        // t2: 10*(203-200) + 100*(52-50) = 30 + 200 = 230
+        XCTAssertEqual(samples.map(\.timestamp), [t1, t2])
+        XCTAssertEqual(samples.map(\.combinedPaperGain), [110, 230])
+    }
+
+    func testMissingSymbolReturnsEmpty() {
+        let series = IntradayPriceSeries(
+            symbol: "TSLA",
+            previousClose: 200,
+            points: [.init(timestamp: .now, price: 201)]
+        )
+        let samples = SparklineHydrator.combinedSamples(
+            holdings: [
+                (symbol: "TSLA", shareCount: 1),
+                (symbol: "SPCX", shareCount: 1),
+            ],
+            seriesBySymbol: ["TSLA": series]
+        )
+        XCTAssertTrue(samples.isEmpty)
     }
 }
 

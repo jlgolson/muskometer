@@ -50,6 +50,7 @@ final class GainsViewModel {
     private var pendingClosingDate: Date?
     private var closingWindowElapsed = false
     private var closingRetryTask: Task<Void, Never>?
+    private var sparklineHydrationTask: Task<Void, Never>?
     private var lifecycle = UUID()
     private var holdingsToken: UUID?
     private var holdingsTasks: [UUID: Task<Void, Never>] = [:]
@@ -102,6 +103,8 @@ final class GainsViewModel {
         hasStarted = true
         // Surface last RTH sparkline before the first quote returns (overnight / person switch).
         syncIntradaySamplesFromStore()
+        // Fill today's sparkline from Yahoo day-chart history (not live RTH collection alone).
+        beginSparklineHydration()
         let token = lifecycle
         let sleep = sleeper
         // Capture the observed session before any network suspension. The timer owns
@@ -229,6 +232,8 @@ final class GainsViewModel {
         refreshGeneration += 1
         refreshTask?.cancel()
         refreshTask = nil
+        sparklineHydrationTask?.cancel()
+        sparklineHydrationTask = nil
         holdingsTasks.values.forEach { $0.cancel() }
         holdingsToken = nil
         quoteTasks.values.forEach { $0.cancel() }
@@ -770,6 +775,45 @@ final class GainsViewModel {
     func syncIntradaySamplesFromStore() {
         let personID = settings.selectedPersonID
         intradaySamples = intradayGainSampleStore.loadSamples(for: personID)
+    }
+
+    /// Hydrates today's sparkline from Yahoo 5m day-chart closes.
+    /// Elon stacks TSLA+SPCX paper gains; other people use their single ticker.
+    private func beginSparklineHydration() {
+        sparklineHydrationTask?.cancel()
+        let personID = settings.selectedPersonID
+        let holdings = settings.holdings.map { (symbol: $0.symbol, shareCount: $0.shareCount) }
+        let symbols = holdings.map(\.symbol)
+        let epoch = lifecycle
+        let priceService = stockService
+        let calendar = IntradayGainSampleStore.easternCalendar()
+
+        sparklineHydrationTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let seriesBySymbol = try await priceService.fetchIntradaySeries(for: symbols)
+                let samples = SparklineHydrator.combinedSamples(
+                    holdings: holdings,
+                    seriesBySymbol: seriesBySymbol
+                )
+                guard !Task.isCancelled, self.lifecycle == epoch else { return }
+                guard self.settings.selectedPersonID == personID else { return }
+                guard !samples.isEmpty else { return }
+
+                let dayKey = IntradayGainSampleStore.dayKey(
+                    for: samples.last?.timestamp ?? self.dateProvider(),
+                    calendar: calendar
+                )
+                self.intradayGainSampleStore.replaceSamples(
+                    samples,
+                    personID: personID,
+                    dayKey: dayKey
+                )
+                self.syncIntradaySamplesFromStore()
+            } catch {
+                // Keep any persisted / live samples; hydration is best-effort.
+            }
+        }
     }
 
     private func offMarketSleepInterval() -> TimeInterval {

@@ -54,6 +54,8 @@
 		A1000000000000000000002F /* MilestoneCelebrationOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000002F /* MilestoneCelebrationOverlay.swift */; };
 		A10000000000000000000030 /* DailyRecordsCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000030 /* DailyRecordsCardView.swift */; };
 		A10000000000000000000031 /* GainSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000031 /* GainSample.swift */; };
+		A10000000000000000000060 /* IntradayPriceSeries.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000060 /* IntradayPriceSeries.swift */; };
+		A10000000000000000000061 /* SparklineHydrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000061 /* SparklineHydrator.swift */; };
 		A10000000000000000000032 /* IntradayGainSampleStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000032 /* IntradayGainSampleStore.swift */; };
 		A10000000000000000000033 /* GainSparklineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000033 /* GainSparklineView.swift */; };
 		A10000000000000000000035 /* Charts.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A20000000000000000000035 /* Charts.framework */; };
@@ -136,6 +138,8 @@
 		A2000000000000000000002F /* MilestoneCelebrationOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MilestoneCelebrationOverlay.swift; sourceTree = "<group>"; };
 		A20000000000000000000030 /* DailyRecordsCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyRecordsCardView.swift; sourceTree = "<group>"; };
 		A20000000000000000000031 /* GainSample.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GainSample.swift; sourceTree = "<group>"; };
+		A20000000000000000000060 /* IntradayPriceSeries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntradayPriceSeries.swift; sourceTree = "<group>"; };
+		A20000000000000000000061 /* SparklineHydrator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparklineHydrator.swift; sourceTree = "<group>"; };
 		A20000000000000000000032 /* IntradayGainSampleStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntradayGainSampleStore.swift; sourceTree = "<group>"; };
 		A20000000000000000000033 /* GainSparklineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GainSparklineView.swift; sourceTree = "<group>"; };
 		A20000000000000000000035 /* Charts.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Charts.framework; path = System/Library/Frameworks/Charts.framework; sourceTree = SDKROOT; };
@@ -275,6 +279,7 @@
 				A2000000000000000000002C /* DailyGainRecord.swift */,
 				A2000000000000000000002D /* NetWorthMilestone.swift */,
 				A20000000000000000000031 /* GainSample.swift */,
+				A20000000000000000000060 /* IntradayPriceSeries.swift */,
 				A20000000000000000000038 /* GainNotificationThreshold.swift */,
 			);
 			path = Models;
@@ -354,6 +359,7 @@
 				A20000000000000000000046 /* ShareCountTextInput.swift */,
 				A20000000000000000000050 /* IssuerSharesOutstanding.swift */,
 				A20000000000000000000051 /* MergerMarketCapParity.swift */,
+				A20000000000000000000061 /* SparklineHydrator.swift */,
 			);
 			path = Utilities;
 			sourceTree = "<group>";
@@ -509,6 +515,8 @@
 				A1000000000000000000002F /* MilestoneCelebrationOverlay.swift in Sources */,
 				A10000000000000000000030 /* DailyRecordsCardView.swift in Sources */,
 				A10000000000000000000031 /* GainSample.swift in Sources */,
+				A10000000000000000000060 /* IntradayPriceSeries.swift in Sources */,
+				A10000000000000000000061 /* SparklineHydrator.swift in Sources */,
 				A10000000000000000000032 /* IntradayGainSampleStore.swift in Sources */,
 				A10000000000000000000033 /* GainSparklineView.swift in Sources */,
 				A10000000000000000000036 /* TradingDayCalendar.swift in Sources */,

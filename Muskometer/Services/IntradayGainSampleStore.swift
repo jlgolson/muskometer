@@ -79,6 +79,15 @@ final class IntradayGainSampleStore {
         loadStateIfNeeded(for: personID)
     }
 
+    /// Replaces today's sparkline series (e.g. Yahoo day-chart hydration) and persists it.
+    func replaceSamples(_ newSamples: [GainSample], personID: String, dayKey: String) {
+        loadStateIfNeeded(for: personID)
+        guard !newSamples.isEmpty else { return }
+        samples = Array(newSamples.suffix(Self.maxSampleCount))
+        currentDayKey = dayKey
+        persist(for: personID)
+    }
+
     nonisolated static func resetPersistedState(for personID: String, defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: "intradayGainSampleStore_\(personID)")
         if personID == TrackedPersonProfile.musk.id {

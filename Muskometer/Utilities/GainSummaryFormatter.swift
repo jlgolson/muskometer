@@ -12,9 +12,9 @@ enum GainSummaryFormatter {
         holdingCount > 1 ? "Combined today" : "Today"
     }
 
-    /// Sparkline trough→peak caption (words, not a hyphen between signed amounts).
+    /// Sparkline trough→peak values (words, not a hyphen between signed amounts).
     static func daysSwingCaption(minGain: Double, maxGain: Double) -> String {
-        "from \(CurrencyFormatter.formatCurrency(minGain)) to \(CurrencyFormatter.formatCurrency(maxGain))"
+        "\(CurrencyFormatter.formatCurrency(minGain)) to \(CurrencyFormatter.formatCurrency(maxGain))"
     }
 
     static func format(_ snapshot: GainsSnapshot, parity: MergerParityPresentation? = nil) -> String {

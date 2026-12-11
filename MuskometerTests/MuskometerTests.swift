@@ -1310,7 +1310,7 @@ final class GainSummaryFormatterTests: XCTestCase {
         XCTAssertEqual(GainSummaryFormatter.todaySectionTitle(holdingCount: 0), "Today")
         XCTAssertEqual(
             GainSummaryFormatter.daysSwingCaption(minGain: -624_200_000, maxGain: 5_100_000_000),
-            "from -$624.2M to +$5.1B"
+            "-$624.2M to +$5.1B"
         )
     }
 

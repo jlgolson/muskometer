@@ -100,7 +100,7 @@ DNS propagation can take from a few minutes up to 48 hours.
 
 PNGs are the shipped artifact. HTML under `screenshots/render-*.html` is the reviewable
 source for the **0.2.0** popover (person-picker tagline chevron, **Combined today** /
-**Today**, **Day’s swing** caption, Copy + Share, **9:30** next-open, Elon-only market-cap
+**Today**, sparkline under Today, Copy + Share, **9:30** next-open, Elon-only market-cap
 **parity card**). Prefer a live AppKit capture for `app-capture.png` when available; otherwise
 regenerate from the HTML mock.
 

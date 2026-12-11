@@ -924,6 +924,40 @@ final class SparklineLayoutRegressionTests: XCTestCase {
         }
     }
 
+    func testNearestSampleMapsPlotXToClosestTimestamp() throws {
+        let values = samples([-3e9, -4e9, -5e9, -6e9])
+        let layout = SparklineLayout(samples: values, size: CGSize(width: 288, height: 60))
+        let left = try XCTUnwrap(layout.nearestSample(toX: layout.leftX, in: values))
+        let right = try XCTUnwrap(layout.nearestSample(toX: layout.rightX, in: values))
+        let mid = try XCTUnwrap(layout.nearestSample(toX: (layout.leftX + layout.rightX) / 2, in: values))
+        XCTAssertEqual(left.combinedPaperGain, -3e9, accuracy: 0.01)
+        XCTAssertEqual(right.combinedPaperGain, -6e9, accuracy: 0.01)
+        XCTAssertTrue([-4e9, -5e9].contains { abs($0 - mid.combinedPaperGain) < 0.01 },
+                      "Mid X should map to a middle sample, got \(mid.combinedPaperGain)")
+        XCTAssertTrue(values.contains(where: { $0.timestamp == mid.timestamp }))
+        let clampedLeft = try XCTUnwrap(layout.nearestSample(toX: -40, in: values))
+        let clampedRight = try XCTUnwrap(layout.nearestSample(toX: 400, in: values))
+        XCTAssertEqual(clampedLeft.combinedPaperGain, -3e9, accuracy: 0.01)
+        XCTAssertEqual(clampedRight.combinedPaperGain, -6e9, accuracy: 0.01)
+        XCTAssertNil(layout.nearestSample(toX: 10, in: []))
+    }
+
+    func testPercentChangeForScrubbedGainUsesPriorClose() {
+        let holding = HoldingGain(
+            id: "nvda",
+            symbol: "NVDA",
+            displayName: "NVIDIA",
+            shareCount: 100,
+            quote: StockQuote(symbol: "NVDA", displayName: "NVIDIA",
+                              currentPrice: 90, previousClose: 100, currency: "USD")
+        )
+        let snapshot = GainsSnapshot(holdings: [holding], lastUpdated: .now, tradingSession: .regular)
+        XCTAssertEqual(snapshot.combinedPaperGain, -1_000, accuracy: 0.01)
+        XCTAssertEqual(snapshot.combinedPercentChange, -10, accuracy: 0.01)
+        XCTAssertEqual(snapshot.percentChange(forGain: -500), -5, accuracy: 0.01)
+        XCTAssertEqual(snapshot.percentChange(forGain: 0), 0, accuracy: 0.01)
+    }
+
 }
 
 final class PopoverLayoutRegressionTests: XCTestCase {
@@ -1156,13 +1190,11 @@ final class PopoverLayoutRegressionTests: XCTestCase {
         await settle(accessibleHost)
         let accessibleImage = try await capture(accessibleHost, name: "chart-increased-contrast-reduced-transparency")
         let accessibleText = try recognizedText(accessibleImage, size: accessibleHost.bounds.size)
-        // Verify the complete monetary domain and its visible bounds. On a 1x
-        // display, Vision can garble the Day's swing caption — assert the amounts.
-        let rangeLabel = try XCTUnwrap(accessibleText.first {
-            $0.0.contains("$13.2B") && $0.0.contains("$16.3B")
-        }, "Both day's-swing values must be readable")
-        XCTAssertTrue(accessibleHost.bounds.contains(rangeLabel.1),
-                      "The complete day's swing must remain inside the chart fixture")
+            .map(\.0).joined(separator: " ").lowercased()
+        // Static Day's swing caption was removed in favor of hover scrub on the
+        // popover headline; the chart fixture must not reintroduce that range text.
+        XCTAssertFalse(accessibleText.contains("day's swing") || accessibleText.contains("days swing"),
+                       "Sparkline must not show a static Day's swing caption: \(accessibleText)")
         accessibleWindow.close()
         let fixtures: [(String, [GainSample])] = [
             ("observed", VisualChartFixture.observed),

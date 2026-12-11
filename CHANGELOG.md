@@ -13,6 +13,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 - **Editable Desktop widgets** — each instance uses `AppIntentConfiguration` (Edit Widget → Person). Widget kind is `MuskometerTodayWidget.person` so macOS drops older non-configurable instances
 - **Compact widget chrome** — gallery name **Today’s gains**; on-widget header is full person name + P/L only (no Muskometer brand / tagline stack)
 
+### Changed
+
+- **Sparkline scrub** — remove the static “Day’s swing −$X to +$Y” caption under the popover chart. Hovering or dragging across the sparkline updates the Today gain/loss and percent to that point; leaving the chart restores the latest end-of-series value. Widget sparklines stay non-interactive and caption-free.
+
 ## [0.2.0] - 2026-12-10
 
 Track more people from the menu bar — Elon stays the default.

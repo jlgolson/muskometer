@@ -6,6 +6,8 @@ struct PopoverContentView: View {
     @State private var showingSettings = false
     @State private var didCopyShare = false
     @State private var copyFeedbackTask: Task<Void, Never>?
+    /// Sparkline scrub selection; nil means show the live end-of-series Today values.
+    @State private var scrubbedSample: GainSample? = nil
     /// Override for previews/tests; production reserves room around the screen's visible frame.
     var availableHeight: CGFloat? = nil
 
@@ -46,6 +48,7 @@ struct PopoverContentView: View {
             copyFeedbackTask?.cancel()
             copyFeedbackTask = nil
             didCopyShare = false
+            scrubbedSample = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .openMuskometerSettings)) { _ in
             showingSettings = true
@@ -265,6 +268,9 @@ struct PopoverContentView: View {
 
     private func combinedCard(_ snapshot: GainsSnapshot) -> some View {
         let todayTitle = GainSummaryFormatter.todaySectionTitle(holdingCount: snapshot.holdings.count)
+        let displayGain = scrubbedSample?.combinedPaperGain ?? snapshot.combinedPaperGain
+        let displayPercent = scrubbedSample.map { snapshot.percentChange(forGain: $0.combinedPaperGain) }
+            ?? snapshot.combinedPercentChange
         let gainA11y = snapshot.holdings.count > 1
             ? "Combined paper gain or loss today"
             : "Paper gain or loss today"
@@ -278,24 +284,24 @@ struct PopoverContentView: View {
                     .foregroundStyle(.secondary)
 
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(CurrencyFormatter.formatCurrency(snapshot.combinedPaperGain))
+                    Text(CurrencyFormatter.formatCurrency(displayGain))
                         .font(.system(size: 28, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(combinedColor(snapshot))
+                        .foregroundStyle(combinedColor(for: displayGain))
                         .contentTransition(.numericText())
-                        .animation(.smooth(duration: 0.25), value: snapshot.combinedPaperGain)
+                        .animation(.smooth(duration: 0.25), value: displayGain)
                         .accessibilityLabel(gainA11y)
-                        .accessibilityValue(CurrencyFormatter.formatCurrency(snapshot.combinedPaperGain))
+                        .accessibilityValue(CurrencyFormatter.formatCurrency(displayGain))
 
                     Spacer(minLength: 0)
-                    Text(CurrencyFormatter.formatPercent(snapshot.combinedPercentChange))
+                    Text(CurrencyFormatter.formatPercent(displayPercent))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(combinedColor(snapshot))
+                        .foregroundStyle(combinedColor(for: displayGain))
                         .contentTransition(.numericText())
-                        .animation(.smooth(duration: 0.25), value: snapshot.combinedPercentChange)
+                        .animation(.smooth(duration: 0.25), value: displayPercent)
                         .accessibilityLabel(percentA11y)
-                        .accessibilityValue(CurrencyFormatter.formatPercent(snapshot.combinedPercentChange))
+                        .accessibilityValue(CurrencyFormatter.formatPercent(displayPercent))
                 }
 
                 HStack(spacing: 6) {
@@ -315,7 +321,17 @@ struct PopoverContentView: View {
             }
 
             if !viewModel.intradaySamples.isEmpty {
-                GainSparklineView(samples: viewModel.intradaySamples)
+                GainSparklineView(
+                    samples: viewModel.intradaySamples,
+                    scrubEnabled: true,
+                    scrubbedSample: $scrubbedSample
+                )
+                .onChange(of: viewModel.intradaySamples) { _, _ in
+                    scrubbedSample = nil
+                }
+                .onChange(of: viewModel.settings.selectedPersonID) { _, _ in
+                    scrubbedSample = nil
+                }
             }
 
             HStack(spacing: 8) {
@@ -437,11 +453,11 @@ struct PopoverContentView: View {
             || viewModel.dailyRecordsSnapshot.worstRecord != nil
     }
 
-    private func combinedColor(_ snapshot: GainsSnapshot) -> Color {
-        if snapshot.combinedPaperGain > 0 {
+    private func combinedColor(for gain: Double) -> Color {
+        if gain > 0 {
             return Color("GainPositive")
         }
-        if snapshot.combinedPaperGain < 0 {
+        if gain < 0 {
             return Color("GainNegative")
         }
         return .primary

@@ -1,15 +1,36 @@
 import SwiftUI
 
 /// Intraday gain with an explicit observed-range scale and sign-aware shading.
+/// When `scrubEnabled`, hovering or dragging updates `scrubbedSample` so the
+/// popover can mirror that point’s gain in the Today headline; idle clears it.
 struct GainSparklineView: View {
     let samples: [GainSample]
+    var scrubEnabled: Bool = false
+    @Binding var scrubbedSample: GainSample?
+
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
+    init(
+        samples: [GainSample],
+        scrubEnabled: Bool = false,
+        scrubbedSample: Binding<GainSample?> = .constant(nil)
+    ) {
+        self.samples = samples
+        self.scrubEnabled = scrubEnabled
+        self._scrubbedSample = scrubbedSample
+    }
+
     var body: some View {
-        GainSparklineContent(samples: samples, colorScheme: colorScheme,
-                             contrast: contrast, reduceTransparency: reduceTransparency)
+        GainSparklineContent(
+            samples: samples,
+            colorScheme: colorScheme,
+            contrast: contrast,
+            reduceTransparency: reduceTransparency,
+            scrubEnabled: scrubEnabled,
+            scrubbedSample: $scrubbedSample
+        )
     }
 }
 
@@ -20,50 +41,78 @@ struct GainSparklineContent: View {
     let colorScheme: ColorScheme
     let contrast: ColorSchemeContrast
     let reduceTransparency: Bool
+    var scrubEnabled: Bool = false
+    @Binding var scrubbedSample: GainSample?
 
     private let height: CGFloat = 60
     private let gainPositive = Color("GainPositive")
     private let gainNegative = Color("GainNegative")
 
+    init(
+        samples: [GainSample],
+        colorScheme: ColorScheme,
+        contrast: ColorSchemeContrast,
+        reduceTransparency: Bool,
+        scrubEnabled: Bool = false,
+        scrubbedSample: Binding<GainSample?> = .constant(nil)
+    ) {
+        self.samples = samples
+        self.colorScheme = colorScheme
+        self.contrast = contrast
+        self.reduceTransparency = reduceTransparency
+        self.scrubEnabled = scrubEnabled
+        self._scrubbedSample = scrubbedSample
+    }
+
     var body: some View {
         if !samples.isEmpty {
-            VStack(spacing: 3) {
+            GeometryReader { proxy in
+                let layout = SparklineLayout(samples: samples, size: proxy.size)
                 Canvas { context, size in
-                    Self.draw(samples: samples, size: size, gainPositive: gainPositive,
-                              gainNegative: gainNegative, highContrast: contrast == .increased,
-                              reduceTransparency: reduceTransparency, dark: colorScheme == .dark,
-                              in: &context)
+                    Self.draw(
+                        samples: samples,
+                        size: size,
+                        gainPositive: gainPositive,
+                        gainNegative: gainNegative,
+                        highContrast: contrast == .increased,
+                        reduceTransparency: reduceTransparency,
+                        dark: colorScheme == .dark,
+                        scrubbed: scrubbedSample,
+                        in: &context
+                    )
                 }
-                .frame(height: height)
-                HStack(spacing: 4) {
-                    Text("Day's swing")
-                    Spacer(minLength: 4)
-                    Text(GainSummaryFormatter.daysSwingCaption(
-                        minGain: domain.minGain,
-                        maxGain: domain.maxGain
-                    ))
-                    .monospacedDigit()
+                .contentShape(Rectangle())
+                .gesture(scrubDragGesture(layout: layout))
+                .onContinuousHover { phase in
+                    guard scrubEnabled else { return }
+                    switch phase {
+                    case .active(let location):
+                        scrubbedSample = layout.nearestSample(toX: location.x, in: samples)
+                    case .ended:
+                        scrubbedSample = nil
+                    }
                 }
-                .font(.caption2)
-                .foregroundStyle(contrast == .increased ? .primary : .secondary)
             }
+            .frame(height: height)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityLabel)
+            .accessibilityHint(scrubEnabled ? "Pointer over the chart to inspect gain at that time." : "")
+            .onDisappear { scrubbedSample = nil }
         }
     }
 
-    private var domain: SparklineLayout {
-        SparklineLayout(samples: samples, size: .zero)
+    private func scrubDragGesture(layout: SparklineLayout) -> some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                guard scrubEnabled else { return }
+                scrubbedSample = layout.nearestSample(toX: value.location.x, in: samples)
+            }
     }
 
     private var accessibilityLabel: String {
         guard let last = samples.last?.combinedPaperGain else { return "Intraday gain sparkline" }
         let side = last >= 0 ? "above" : "below"
-        let swing = GainSummaryFormatter.daysSwingCaption(
-            minGain: domain.minGain,
-            maxGain: domain.maxGain
-        )
-        return "Intraday gain sparkline, \(side) breakeven, current \(CurrencyFormatter.formatCurrency(last)), day's swing \(swing)"
+        return "Intraday gain sparkline, \(side) breakeven, current \(CurrencyFormatter.formatCurrency(last))"
     }
 }
 
@@ -74,8 +123,14 @@ private struct SparklineSegment {
 
 private extension GainSparklineContent {
     static func draw(
-        samples: [GainSample], size: CGSize, gainPositive: Color, gainNegative: Color,
-        highContrast: Bool, reduceTransparency: Bool, dark: Bool,
+        samples: [GainSample],
+        size: CGSize,
+        gainPositive: Color,
+        gainNegative: Color,
+        highContrast: Bool,
+        reduceTransparency: Bool,
+        dark: Bool,
+        scrubbed: GainSample?,
         in context: inout GraphicsContext
     ) {
         guard !samples.isEmpty, size.width > 0, size.height > 0 else { return }
@@ -113,7 +168,23 @@ private extension GainSparklineContent {
             context.stroke(line, with: .color(segment.isPositive ? gainPositive : gainNegative),
                            style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
         }
-        if let last = samples.last {
+
+        if let scrubbed {
+            let point = layout.point(for: scrubbed)
+            let color = scrubbed.combinedPaperGain >= 0 ? gainPositive : gainNegative
+            var guide = Path()
+            guide.move(to: CGPoint(x: point.x, y: layout.topY))
+            guide.addLine(to: CGPoint(x: point.x, y: layout.bottomY))
+            context.stroke(
+                guide,
+                with: .color(.secondary.opacity(highContrast ? 0.85 : 0.55)),
+                style: StrokeStyle(lineWidth: 1)
+            )
+            let outer = Path(ellipseIn: CGRect(x: point.x - 4.5, y: point.y - 4.5, width: 9, height: 9))
+            context.fill(outer, with: .color(color))
+            let inner = Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4))
+            context.fill(inner, with: .color(.white.opacity(dark ? 0.9 : 1)))
+        } else if let last = samples.last {
             let point = layout.point(for: last)
             let color = last.combinedPaperGain >= 0 ? gainPositive : gainNegative
             let dot = Path(ellipseIn: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6))
@@ -230,6 +301,18 @@ struct SparklineLayout {
             x: x(for: sample.timestamp.timeIntervalSince1970),
             y: y(for: sample.combinedPaperGain)
         )
+    }
+
+    /// Nearest discrete sample to a plot-space x (clamped to the plot). Used for scrubbing.
+    func nearestSample(toX xPosition: CGFloat, in samples: [GainSample]) -> GainSample? {
+        guard !samples.isEmpty else { return nil }
+        guard maxTime > minTime, rightX > leftX else { return samples.last }
+        let clamped = min(max(xPosition, leftX), rightX)
+        let t = Double((clamped - leftX) / (rightX - leftX))
+        let time = minTime + t * (maxTime - minTime)
+        return samples.min { lhs, rhs in
+            abs(lhs.timestamp.timeIntervalSince1970 - time) < abs(rhs.timestamp.timeIntervalSince1970 - time)
+        }
     }
 
     private func x(for time: TimeInterval) -> CGFloat {

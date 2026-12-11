@@ -5,10 +5,11 @@ import AppIntents
 /// Desktop widget for today’s paper P/L.
 ///
 /// Density follows HIG glanceability:
-/// - **systemSmall** — brand + person, P/L dominant
-/// - **systemMedium** — person + P/L/percent + full-density sparkline
-/// - **systemLarge** — holdings breakdown + dominant day’s sparkline (no scrub / no swing caption)
+/// - **systemSmall** — first name + dominant P/L
+/// - **systemMedium** — first name + P/L/percent + full-density sparkline
+/// - **systemLarge** — first name + P/L + holdings + day’s sparkline (no scrub / no swing caption)
 ///
+/// Chrome stays compact: person + P/L only — no brand + tagline stack.
 /// Each widget instance picks its own person via Edit Widget (`MuskometerWidgetConfigurationIntent`).
 struct MuskometerTodayWidget: Widget {
     let kind = WidgetBridge.kind
@@ -24,8 +25,8 @@ struct MuskometerTodayWidget: Widget {
                     WidgetAtmosphereBackground()
                 }
         }
-        .configurationDisplayName("Today’s Paper P/L")
-        .description("Glance today’s paper gain or loss. Control-click the widget → Edit Widget → choose Person (each widget can track someone different).")
+        .configurationDisplayName("Today’s gains")
+        .description("Paper P/L for a tracked person.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }
@@ -190,16 +191,14 @@ private struct SmallWidgetView: View {
         return CurrencyFormatter.formatCurrency(snap.combinedPaperGain)
     }
 
+    private var personLabel: String { widgetFirstName(from: entry.payload.displayName) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                WidgetBrandLabel()
-                Spacer(minLength: 4)
-                Text(widgetFirstName(from: entry.payload.displayName))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            Text(personLabel)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
 
             Text(gainText)
                 .font(.system(size: 34, weight: .bold, design: .rounded))
@@ -253,12 +252,12 @@ private struct MediumWidgetView: View {
     }
 
     private var samples: [GainSample] { entry.payload.sparklineSamples }
+    private var personLabel: String { widgetFirstName(from: entry.payload.displayName) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                WidgetBrandLabel()
-                Text(entry.payload.displayName)
+                Text(personLabel)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -335,20 +334,17 @@ private struct LargeWidgetView: View {
     private var holdingLines: [WidgetHoldingLine] {
         entry.payload.snapshot?.lines ?? []
     }
+    private var personLabel: String { widgetFirstName(from: entry.payload.displayName) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                WidgetBrandLabel()
-                Text(entry.payload.displayName)
+                Text(personLabel)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                Text(entry.payload.tagline)
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .lineLimit(1)
+                WidgetMarketDot(isQuotable: entry.payload.snapshot?.isQuotable == true)
             }
 
             HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -416,7 +412,7 @@ private struct LargeWidgetView: View {
     }
 
     private var accessibilitySummary: String {
-        var parts = ["Muskometer", entry.payload.displayName, gainText]
+        var parts = [entry.payload.displayName, gainText]
         if let percentText { parts.append(percentText) }
         if samples.count >= 2 { parts.append("includes today’s sparkline") }
         return parts.joined(separator: ", ")
@@ -424,14 +420,6 @@ private struct LargeWidgetView: View {
 }
 
 // MARK: - Shared chrome
-
-private struct WidgetBrandLabel: View {
-    var body: some View {
-        Text("Muskometer")
-            .font(.system(.caption, design: .rounded, weight: .bold))
-            .foregroundStyle(.primary)
-    }
-}
 
 private struct WidgetMarketDot: View {
     let isQuotable: Bool

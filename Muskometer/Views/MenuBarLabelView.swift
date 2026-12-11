@@ -23,21 +23,31 @@ struct MenuBarLabelView: View {
                     .accessibilityHidden(true)
             }
 
-            if viewModel.isLoading, viewModel.snapshot == nil {
-                ProgressView()
-                    .controlSize(.small)
-                    .frame(width: 12, height: 12)
-            } else {
-                Text(displayText)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(labelColor)
-                    .contentTransition(.numericText())
-                    .animation(
-                        viewModel.snapshot != nil ? .smooth(duration: 0.25) : nil,
-                        value: displayText
-                    )
+            // Fixed-width title slot: MenuBarExtra anchors the popover to the status
+            // item, so a gain string that grows/shrinks (e.g. +$5.1B → -$624.2M) would
+            // otherwise slide the open window horizontally.
+            ZStack(alignment: .trailing) {
+                Text(Self.widthAnchor(for: settings.menuBarDisplayMode))
+                    .hidden()
+                    .accessibilityHidden(true)
+
+                if viewModel.isLoading, viewModel.snapshot == nil {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Text(displayText)
+                        .foregroundStyle(labelColor)
+                        .contentTransition(.numericText())
+                        .animation(
+                            viewModel.snapshot != nil ? .smooth(duration: 0.25) : nil,
+                            value: displayText
+                        )
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
             }
+            .font(.system(size: 12, weight: .semibold, design: .rounded))
+            .monospacedDigit()
         }
         .opacity(labelOpacity)
         .help(viewModel.menuBarTooltip)
@@ -49,6 +59,22 @@ struct MenuBarLabelView: View {
         }
         .id(settings.menuBarLabelEpoch)
         .onAppear { viewModel.start() }
+    }
+
+    /// Invisible string that reserves status-item width for the active display mode.
+    static func widthAnchor(for mode: MenuBarDisplayMode) -> String {
+        switch mode {
+        case .combinedDollars:
+            // Covers compact M/B forms and grouped sub-million values like -$999,999.
+            return "-$000,000"
+        case .combinedPercent:
+            return "+00.00%"
+        case .splitDollars, .splitPercent:
+            // Matches `GainsViewModel.formatSplitMenuBarTitle` maxLength.
+            return String(repeating: "0", count: 28)
+        case .totalWorth:
+            return "$000.00T"
+        }
     }
 
     private var labelOpacity: Double {

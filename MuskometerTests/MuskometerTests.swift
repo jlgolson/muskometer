@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import UserNotifications
 import XCTest
 @testable import Muskometer
@@ -971,6 +972,115 @@ final class MockIssuerOutstandingSyncService: IssuerOutstandingSyncServiceProtoc
 final class MenuBarDisplayModeTests: XCTestCase {
     func testTotalWorthLabel() {
         XCTAssertEqual(MenuBarDisplayMode.totalWorth.label, "Total worth")
+    }
+}
+
+@MainActor
+final class MenuBarLabelWidthStabilityTests: XCTestCase {
+    func testWidthAnchorsCoverTypicalTitles() {
+        let combined = MenuBarLabelView.widthAnchor(for: .combinedDollars)
+        for sample in ["+$5.1B", "-$624.2M", "+$999.9B", "-$999,999", "—", "…"] {
+            XCTAssertGreaterThanOrEqual(
+                combined.count,
+                sample.count,
+                "Combined-$ anchor must reserve at least \(sample)"
+            )
+        }
+
+        let percent = MenuBarLabelView.widthAnchor(for: .combinedPercent)
+        for sample in ["+12.34%", "-3.21%", "+0.00%"] {
+            XCTAssertGreaterThanOrEqual(percent.count, sample.count)
+        }
+
+        XCTAssertEqual(MenuBarLabelView.widthAnchor(for: .splitDollars).count, 28)
+        XCTAssertEqual(MenuBarLabelView.widthAnchor(for: .splitPercent).count, 28)
+        XCTAssertGreaterThanOrEqual(
+            MenuBarLabelView.widthAnchor(for: .totalWorth).count,
+            "$9.99T".count
+        )
+    }
+
+    func testHostedLabelFittingWidthStableAcrossGainMagnitudes() async throws {
+        let suite = "MuskometerTests-menubar-width-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let settings = AppSettings(defaults: defaults)
+        settings.showMenuBarIcon = true
+        settings.menuBarDisplayMode = .combinedDollars
+
+        let stock = MutableMockStockService(quotes: Self.quotes(producingCombinedGain: 5_100_000_000))
+        let viewModel = GainsViewModel(
+            settings: settings,
+            stockService: stock,
+            outstandingSyncServiceFactory: { MockIssuerOutstandingSyncService(result: [:]) },
+            marketHours: FixedMarketHours(isOpen: true),
+            dateProvider: { try! EasternTestDates.date(year: 2026, month: 6, day: 30, hour: 11) },
+            sleeper: { _ in try await Task.sleep(for: .seconds(60)) }
+        )
+
+        await viewModel.refresh(force: true)
+        let shortTitle = viewModel.menuBarTitle
+        XCTAssertFalse(shortTitle.isEmpty)
+        let widthForShortTitle = try await fittingWidth(for: viewModel)
+
+        stock.quotes = Self.quotes(producingCombinedGain: -624_200_000)
+        await viewModel.refresh(force: true)
+        let longTitle = viewModel.menuBarTitle
+        XCTAssertNotEqual(shortTitle, longTitle)
+        XCTAssertNotEqual(
+            shortTitle.count,
+            longTitle.count,
+            "Regression needs different title lengths (got \(shortTitle) vs \(longTitle))"
+        )
+        let widthForLongTitle = try await fittingWidth(for: viewModel)
+
+        XCTAssertEqual(
+            widthForShortTitle,
+            widthForLongTitle,
+            accuracy: 0.5,
+            "Status-item width must stay fixed when the gain string length changes (\(shortTitle) vs \(longTitle))"
+        )
+        viewModel.stop()
+    }
+
+    private func fittingWidth(for viewModel: GainsViewModel) async throws -> CGFloat {
+        let host = NSHostingView(rootView: MenuBarLabelView(viewModel: viewModel))
+        let window = NSWindow(
+            contentRect: NSRect(x: -5000, y: 0, width: 300, height: 40),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        host.frame = NSRect(x: 0, y: 0, width: 300, height: 40)
+        for _ in 0..<20 { await Task.yield() }
+        let width = host.fittingSize.width
+        window.close()
+        return width
+    }
+
+    private static func quotes(producingCombinedGain gain: Double) -> [StockQuote] {
+        // Put all combined gain on TSLA; SPCX flat so titles match CurrencyFormatter output.
+        let tslaShares = Double(TSLAHoldings.defaultShareCount)
+        let delta = gain / tslaShares
+        return [
+            StockQuote(
+                symbol: "TSLA",
+                displayName: "Tesla",
+                currentPrice: 100 + delta,
+                previousClose: 100,
+                currency: "USD"
+            ),
+            StockQuote(
+                symbol: "SPCX",
+                displayName: "SpaceX",
+                currentPrice: 50,
+                previousClose: 50,
+                currency: "USD"
+            ),
+        ]
     }
 }
 

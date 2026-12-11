@@ -15,7 +15,7 @@ Preferences are stored in **UserDefaults** under the app bundle ID (`org.muskome
 - Launch-at-login setting
 - Last SEC holdings sync timestamp
 - Daily-record extremes (best/worst session paper gains and related day keys)
-- Intraday sparkline samples (combined paper-gain series for the latest RTH session)
+- Intraday sparkline samples (combined paper-gain series for the latest session, seeded from Yahoo day-chart history and extended during RTH)
 - Gain-threshold notification IDs and per-threshold state
 
 No database, no cloud sync, no third-party SDKs.

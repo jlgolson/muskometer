@@ -155,13 +155,117 @@ final class AppSettingsHoldingsSyncTests: XCTestCase {
 
     func testUnknownPersonIDFallsBackToMusk() {
         let settings = makeSettings()
-        settings.selectedPersonID = "zuckerberg"
+        settings.selectedPersonID = "not-a-real-person"
 
-        XCTAssertEqual(settings.selectedPersonID, "zuckerberg")
+        XCTAssertEqual(settings.selectedPersonID, TrackedPersonProfile.musk.id)
         XCTAssertEqual(settings.selectedProfile.id, TrackedPersonProfile.musk.id)
         XCTAssertEqual(settings.selectedProfile.expectedSymbols, Set(["TSLA", "SPCX"]))
     }
 
+    func testSelectPersonPersistsAcrossRelaunch() {
+        let suiteName = "MuskometerTests-person-persist-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+
+        let settings = AppSettings(defaults: defaults)
+        settings.selectPerson(id: TrackedPersonProfile.bezos.id)
+        XCTAssertEqual(settings.selectedPersonID, TrackedPersonProfile.bezos.id)
+        XCTAssertEqual(settings.selectedProfile.expectedSymbols, Set(["AMZN"]))
+
+        let reloaded = AppSettings(defaults: defaults)
+        XCTAssertEqual(reloaded.selectedPersonID, TrackedPersonProfile.bezos.id)
+        XCTAssertEqual(reloaded.shareCount(for: "AMZN"), 883_639_198)
+    }
+
+    func testSelectPersonSwitchesHoldingsWithoutMuskTickers() {
+        let settings = makeSettings()
+        XCTAssertEqual(Set(settings.holdings.map(\.symbol)), Set(["TSLA", "SPCX"]))
+
+        settings.selectPerson(id: TrackedPersonProfile.huang.id)
+
+        XCTAssertEqual(settings.selectedPersonID, TrackedPersonProfile.huang.id)
+        XCTAssertEqual(Set(settings.holdings.map(\.symbol)), Set(["NVDA"]))
+        XCTAssertEqual(settings.shareCount(for: "NVDA"), 811_175_412)
+        XCTAssertFalse(settings.selectedProfile.supportsMergerMarketCapParity)
+        XCTAssertFalse(settings.selectedProfile.supportsSECForm4Reconstruction)
+    }
+
+    func testGOOGLShareOverrideIsScopedPerPerson() {
+        let suiteName = "MuskometerTests-googl-person-scope-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let settings = AppSettings(defaults: defaults)
+        settings.selectPerson(id: TrackedPersonProfile.page.id)
+        let pageOverride: Int64 = 111_222_333
+        settings.setShareCount(pageOverride, for: "GOOGL")
+        XCTAssertEqual(settings.shareCount(for: "GOOGL"), pageOverride)
+        XCTAssertEqual(defaults.string(forKey: "shareCount_page_GOOGL"), String(pageOverride))
+
+        settings.selectPerson(id: TrackedPersonProfile.brin.id)
+        XCTAssertEqual(
+            settings.shareCount(for: "GOOGL"),
+            TrackedPersonProfile.brin.holdingSpecs.first { $0.symbol == "GOOGL" }?.defaultShareCount
+        )
+        XCTAssertNil(defaults.string(forKey: "shareCount_brin_GOOGL"))
+
+        settings.selectPerson(id: TrackedPersonProfile.page.id)
+        XCTAssertEqual(settings.shareCount(for: "GOOGL"), pageOverride)
+
+        let reloaded = AppSettings(defaults: defaults)
+        reloaded.selectPerson(id: TrackedPersonProfile.brin.id)
+        XCTAssertEqual(
+            reloaded.shareCount(for: "GOOGL"),
+            TrackedPersonProfile.brin.holdingSpecs.first { $0.symbol == "GOOGL" }?.defaultShareCount
+        )
+        reloaded.selectPerson(id: TrackedPersonProfile.page.id)
+        XCTAssertEqual(reloaded.shareCount(for: "GOOGL"), pageOverride)
+    }
+
+}
+
+final class TrackedPersonOwnershipSeedTests: XCTestCase {
+    func testRegistryListsAllNinePeopleWithElonFirst() {
+        XCTAssertEqual(TrackedPersonProfile.registry.count, 9)
+        XCTAssertEqual(TrackedPersonProfile.registry.first?.id, TrackedPersonProfile.musk.id)
+        XCTAssertEqual(
+            Set(TrackedPersonProfile.registry.map(\.id)),
+            Set(["musk", "zuckerberg", "bezos", "page", "brin", "dell", "ballmer", "ellison", "huang"])
+        )
+    }
+
+    func testOwnershipSeedsMatchDocumentedDefaults() {
+        let expected: [(TrackedPersonProfile, String, Int64)] = [
+            (.musk, "TSLA", 1_123_324_786),
+            (.musk, "SPCX", 5_116_475_230),
+            (.zuckerberg, "META", 341_117_213),
+            (.bezos, "AMZN", 883_639_198),
+            (.page, "GOOGL", 389_051_160),
+            (.brin, "GOOGL", 358_246_027),
+            (.dell, "DELL", 265_674_689),
+            (.ballmer, "MSFT", 319_000_000),
+            (.ellison, "ORCL", 1_158_375_174),
+            (.huang, "NVDA", 811_175_412)
+        ]
+
+        for (profile, symbol, shares) in expected {
+            let spec = profile.holdingSpecs.first { $0.symbol == symbol }
+            XCTAssertEqual(spec?.defaultShareCount, shares, "\(profile.id) \(symbol)")
+        }
+    }
+
+    func testOnlyMuskSupportsParityAndForm4Reconstruction() {
+        for profile in TrackedPersonProfile.registry {
+            if profile.id == TrackedPersonProfile.musk.id {
+                XCTAssertTrue(profile.supportsMergerMarketCapParity)
+                XCTAssertTrue(profile.supportsSECForm4Reconstruction)
+            } else {
+                XCTAssertFalse(profile.supportsMergerMarketCapParity, profile.id)
+                XCTAssertFalse(profile.supportsSECForm4Reconstruction, profile.id)
+            }
+        }
+    }
 }
 
 final class CompanyFactsOutstandingResolverTests: XCTestCase {
@@ -377,23 +481,26 @@ final class SPCXHoldingsTests: XCTestCase {
         XCTAssertEqual(SPCXHoldings.migrateStoredShareCount(6_068_547_514), 6_068_547_514)
     }
 
-    /// Legacy fingerprints already under `shareCount_SPCX` must be rewritten on load.
+    /// Legacy fingerprints under unscoped `shareCount_SPCX` migrate to Elon-scoped keys.
     func testAppSettingsRewritesLegacyFingerprintUnderNewKey() {
         let suiteName = "MuskometerTests-spcx-newkey-legacy-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        // Partial aggregate already stored under the new key (never re-migrated before this fix).
         defaults.set(String(6_068_547_515), forKey: "shareCount_SPCX")
 
         let settings = AppSettings(defaults: defaults)
 
         XCTAssertEqual(settings.shareCount(for: "SPCX"), SPCXHoldings.defaultShareCount)
-        XCTAssertEqual(defaults.string(forKey: "shareCount_SPCX"), String(SPCXHoldings.defaultShareCount))
+        XCTAssertNil(defaults.string(forKey: "shareCount_SPCX"))
+        XCTAssertEqual(
+            defaults.string(forKey: "shareCount_musk_SPCX"),
+            String(SPCXHoldings.defaultShareCount)
+        )
     }
 
-    /// Non-fingerprint values under the new key must not be rewritten.
+    /// Non-fingerprint values migrate to Elon-scoped keys without rewriting the count.
     func testAppSettingsLeavesUnknownSPCXShareCountUnderNewKey() {
         let suiteName = "MuskometerTests-spcx-newkey-unknown-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -406,7 +513,8 @@ final class SPCXHoldingsTests: XCTestCase {
         let settings = AppSettings(defaults: defaults)
 
         XCTAssertEqual(settings.shareCount(for: "SPCX"), customCount)
-        XCTAssertEqual(defaults.string(forKey: "shareCount_SPCX"), String(customCount))
+        XCTAssertNil(defaults.string(forKey: "shareCount_SPCX"))
+        XCTAssertEqual(defaults.string(forKey: "shareCount_musk_SPCX"), String(customCount))
     }
 
     func testAppSettingsRewritesLegacyTSLAFingerprintUnderNewKey() {
@@ -420,7 +528,8 @@ final class SPCXHoldingsTests: XCTestCase {
         let settings = AppSettings(defaults: defaults)
 
         XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
-        XCTAssertEqual(defaults.string(forKey: "shareCount_TSLA"), String(1_123_324_786))
+        XCTAssertNil(defaults.string(forKey: "shareCount_TSLA"))
+        XCTAssertEqual(defaults.string(forKey: "shareCount_musk_TSLA"), String(1_123_324_786))
     }
 
     func testAppSettingsRewritesLegacyDirectOnlyTSLAFingerprint() {
@@ -434,7 +543,8 @@ final class SPCXHoldingsTests: XCTestCase {
         let settings = AppSettings(defaults: defaults)
 
         XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
-        XCTAssertEqual(defaults.string(forKey: "shareCount_TSLA"), String(1_123_324_786))
+        XCTAssertNil(defaults.string(forKey: "shareCount_TSLA"))
+        XCTAssertEqual(defaults.string(forKey: "shareCount_musk_TSLA"), String(1_123_324_786))
     }
 
     func testAppSettingsLeavesCurrentTSLADefaultUntouched() {
@@ -448,7 +558,8 @@ final class SPCXHoldingsTests: XCTestCase {
         let settings = AppSettings(defaults: defaults)
 
         XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
-        XCTAssertEqual(defaults.string(forKey: "shareCount_TSLA"), String(1_123_324_786))
+        XCTAssertNil(defaults.string(forKey: "shareCount_TSLA"))
+        XCTAssertEqual(defaults.string(forKey: "shareCount_musk_TSLA"), String(1_123_324_786))
     }
 
     func testAppSettingsLeavesCustomTSLAShareCountUntouched() {
@@ -462,7 +573,8 @@ final class SPCXHoldingsTests: XCTestCase {
         let settings = AppSettings(defaults: defaults)
 
         XCTAssertEqual(settings.shareCount(for: "TSLA"), 123_456)
-        XCTAssertEqual(defaults.string(forKey: "shareCount_TSLA"), String(123_456))
+        XCTAssertNil(defaults.string(forKey: "shareCount_TSLA"))
+        XCTAssertEqual(defaults.string(forKey: "shareCount_musk_TSLA"), String(123_456))
     }
 
     func testEmptySuiteReturnsNewTSLADefault() {

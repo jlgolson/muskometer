@@ -23,7 +23,7 @@ struct MenuBarLabelView: View {
                     .accessibilityHidden(true)
             }
 
-            if viewModel.isLoading, viewModel.snapshot == nil {
+            if showsLoadingIndicator {
                 ProgressView()
                     .controlSize(.small)
                     .frame(width: 12, height: 12)
@@ -34,7 +34,9 @@ struct MenuBarLabelView: View {
                     .foregroundStyle(labelColor)
                     .contentTransition(.numericText())
                     .animation(
-                        viewModel.snapshot != nil ? .smooth(duration: 0.25) : nil,
+                        viewModel.frozenMenuBarLabel == nil && viewModel.snapshot != nil
+                            ? .smooth(duration: 0.25)
+                            : nil,
                         value: displayText
                     )
             }
@@ -57,12 +59,22 @@ struct MenuBarLabelView: View {
         return 1
     }
 
+    /// Content-sized: while the popover is open the VM freezes title/loading so the
+    /// menulet width (and MenuBarExtra anchor) does not live-relayout.
     private var displayText: String {
-        viewModel.menuBarTitle
+        viewModel.frozenMenuBarLabel?.title ?? viewModel.menuBarTitle
+    }
+
+    private var showsLoadingIndicator: Bool {
+        if let frozen = viewModel.frozenMenuBarLabel {
+            return frozen.showsLoadingIndicator
+        }
+        return viewModel.isLoading && viewModel.snapshot == nil
     }
 
     private var labelColor: Color {
-        switch viewModel.gainColor {
+        let gainColor = viewModel.frozenMenuBarLabel?.gainColor ?? viewModel.gainColor
+        switch gainColor {
         case .positive:
             return Color("GainPositive")
         case .negative:

@@ -2,7 +2,7 @@
 
 **What's Elon up to today?**
 
-A lightweight native macOS menu bar app that tracks Elon Musk's daily **paper gains** on TSLA and SPCX using live Yahoo Finance quotes.
+A lightweight native macOS menu bar app that tracks daily **paper gains** for Elon Musk (TSLA + SPCX by default) and other major founders/CEOs, using live Yahoo Finance quotes.
 
 🌐 **[muskometer.org](https://muskometer.org)** · 📦 **[github.com/jlgolson/muskometer](https://github.com/jlgolson/muskometer)**
 
@@ -34,7 +34,8 @@ Select the **Muskometer** scheme, **My Mac**, press **⌘R**.
 
 - **Menu bar label** — combined daily paper gain, percent change, split view, or **total worth** across TSLA and SPCX
 - **Trend icon toggle** — optional chart icon beside the label; hide it for text only
-- **Popover** — **Elon's Ownership** total, per-stock price, **Today's Gain/Loss** labels, combined total, market status
+- **Popover** — selected person’s ownership total, per-stock price, **Today's Gain/Loss** labels, combined total, market status
+- **Person picker** — click the popover tagline to switch whose holdings drive the menu bar and popover (persists across launches)
 - **Market-cap parity card** — optional “If Tesla had SpaceX's market cap” implied TSLA $/share (toggle in Settings)
 - **Auto-refresh** — during regular US trading hours (9:30 AM–4:00 PM ET)
 - **Share** — copy an image card or text summary (configurable in Settings)
@@ -56,7 +57,7 @@ Select the **Muskometer** scheme, **My Mac**, press **⌘R**.
 No. Muskometer shows illustrative *paper gains* (share count × price change) for entertainment. It is not investment advice, tax guidance, or a real-time trading tool. Not affiliated with Tesla, SpaceX, or Elon Musk. See **[docs/DISCLAIMER.md](docs/DISCLAIMER.md)**.
 
 **Where do share counts come from?**  
-**Ownership** for TSLA and SPCX comes from Musk’s SEC Form 4 filings. TSLA sums direct + trust/indirect common (about **1.123 billion** by default). SPCX aggregates last-row-wins Class A/B tables plus vested option underlying shares (about **5.116 billion** by default; unvested performance awards are excluded). **Issuer outstanding** for the market-cap parity card comes from SEC companyfacts (with Oct 2026 cover defaults) and is separate from ownership. Live quotes from Yahoo Finance. See **[docs/HOLDINGS.md](docs/HOLDINGS.md)**.
+**Ownership** defaults are documented per person in **[docs/HOLDINGS.md](docs/HOLDINGS.md)**. For Elon, TSLA/SPCX come from SEC Form 4 reconstruction (direct + trusts; SPCX also counts vested options). Other people use best-effort beneficial-ownership seeds (including trusts/indirect when disclosed). **Issuer outstanding** for the Elon-only market-cap parity card comes from SEC companyfacts (with Oct 2026 cover defaults) and is separate from ownership. Live quotes from Yahoo Finance.
 
 **When does the number update?**  
 Quotes auto-refresh only during the **regular US session** (9:30 AM–4:00 PM ET, or early close) using your Settings interval (60–120s, default 90s). Pre-market and post-market are treated as closed. Overnight and on weekends the app sleeps until the next regular open, then refreshes immediately when the session starts; the label shows the last regular close until then (use **Refresh** or **⌘R** to update manually).

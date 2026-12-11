@@ -6,6 +6,21 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 ## [Unreleased]
 
+### Added
+
+- **Person picker** — popover tagline (“What’s … up to today?”) is a native macOS Menu for nine people (Elon default); holdings, quotes, alerts, records, and sparkline samples follow the selection and persist across launches
+- **Ownership seeds** for Zuckerberg (META), Bezos (AMZN), Page/Brin (GOOGL), Dell (DELL), Ballmer (MSFT), Ellison (ORCL), and Huang (NVDA), documented in `docs/HOLDINGS.md`
+
+### Changed
+
+- **Elon-only chrome** — Tesla↔SpaceX market-cap parity card and SEC Form 4 reconstruction stay on Elon; other people use seeded defaults without dead SpaceX UI
+- **Ownership overrides** — share counts are stored per person + ticker so Page and Brin no longer share a single GOOGL override; issuer outstanding stays shared by ticker
+- **Sparkline hydration** — on launch (and person switch), today’s sparkline is filled from Yahoo 5m day-chart history; Elon stacks TSLA+SPCX paper gains, others use one ticker
+- **Person Menu chevron** — tagline Menu relies on the system trailing chevron only (no duplicate indicator)
+- **Stable popover anchor** — while the MenuBarExtra popover is open, the status-item title is frozen (content-sized, no invisible padding) so person switch / quote updates cannot resize the menulet and slide the window; the label refreshes when the popover closes
+- **Today label** — “Combined today” only when a person has multiple holdings (Elon); single-ticker people show “Today”
+- **Day’s swing** — sparkline caption renamed from Range; values read `−$X to +$Y` (words, not a hyphen between signed amounts)
+
 ## [0.1.9] - 2026-12-02
 
 More complete Tesla ownership and fresher company share totals.

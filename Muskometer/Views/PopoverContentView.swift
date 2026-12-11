@@ -37,10 +37,12 @@ struct PopoverContentView: View {
         )
         .onAppear {
             PopoverVisibility.isVisible = true
+            viewModel.freezeMenuBarLabelForOpenPopover()
             showingSettings = false
         }
         .onDisappear {
             PopoverVisibility.isVisible = false
+            viewModel.unfreezeMenuBarLabelAfterPopoverClose()
             copyFeedbackTask?.cancel()
             copyFeedbackTask = nil
             didCopyShare = false
@@ -83,10 +85,33 @@ struct PopoverContentView: View {
             Text("Muskometer")
                 .font(.system(.title3, design: .rounded, weight: .bold))
 
-            Text(viewModel.settings.selectedProfile.tagline)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            // Native macOS Menu — tagline is the control; system provides the single trailing chevron.
+            Menu {
+                Picker("Person", selection: personSelection) {
+                    ForEach(TrackedPersonProfile.registry) { profile in
+                        Text(profile.displayName).tag(profile.id)
+                    }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                Text(viewModel.settings.selectedProfile.tagline)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .menuStyle(.borderlessButton)
+            .padding(.leading, -4)
+            .accessibilityLabel("Person")
+            .accessibilityValue(viewModel.settings.selectedProfile.displayName)
+            .accessibilityHint("Choose whose holdings appear in the menu bar and popover.")
         }
+    }
+
+    private var personSelection: Binding<String> {
+        Binding(
+            get: { viewModel.settings.selectedPersonID },
+            set: { viewModel.selectPerson(id: $0) }
+        )
     }
 
     @ViewBuilder
@@ -154,8 +179,9 @@ struct PopoverContentView: View {
                 )
             }
 
-            // Market-cap parity belongs after TSLA/SPCX rows (pre-bfda1d2 order).
-            if viewModel.settings.showMergerParityCard,
+            // Market-cap parity belongs after TSLA/SPCX rows (Elon-only).
+            if viewModel.settings.selectedProfile.supportsMergerMarketCapParity,
+               viewModel.settings.showMergerParityCard,
                let presentation = viewModel.mergerParityPresentation {
                 MergerParityCardView(
                     presentation: presentation,
@@ -232,9 +258,16 @@ struct PopoverContentView: View {
     }
 
     private func combinedCard(_ snapshot: GainsSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let todayTitle = GainSummaryFormatter.todaySectionTitle(holdingCount: snapshot.holdings.count)
+        let gainA11y = snapshot.holdings.count > 1
+            ? "Combined paper gain or loss today"
+            : "Paper gain or loss today"
+        let percentA11y = snapshot.holdings.count > 1
+            ? "Combined percent change today"
+            : "Percent change today"
+        return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Combined today")
+                Text(todayTitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -245,7 +278,7 @@ struct PopoverContentView: View {
                         .foregroundStyle(combinedColor(snapshot))
                         .contentTransition(.numericText())
                         .animation(.smooth(duration: 0.25), value: snapshot.combinedPaperGain)
-                        .accessibilityLabel("Combined paper gain or loss today")
+                        .accessibilityLabel(gainA11y)
                         .accessibilityValue(CurrencyFormatter.formatCurrency(snapshot.combinedPaperGain))
 
                     Spacer(minLength: 0)
@@ -255,7 +288,7 @@ struct PopoverContentView: View {
                         .foregroundStyle(combinedColor(snapshot))
                         .contentTransition(.numericText())
                         .animation(.smooth(duration: 0.25), value: snapshot.combinedPercentChange)
-                        .accessibilityLabel("Combined percent change today")
+                        .accessibilityLabel(percentA11y)
                         .accessibilityValue(CurrencyFormatter.formatPercent(snapshot.combinedPercentChange))
                 }
 

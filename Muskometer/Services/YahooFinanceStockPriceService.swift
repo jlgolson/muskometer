@@ -43,12 +43,82 @@ final class YahooFinanceStockPriceService: StockPriceServiceProtocol, @unchecked
         return try QuoteBatchMerger.merge(results: results, symbolOrder: symbols)
     }
 
+    func fetchIntradaySeries(for symbols: [String]) async throws -> [String: IntradayPriceSeries] {
+        guard !symbols.isEmpty else { return [:] }
+
+        let results: [Result<IntradayPriceSeries, Error>] = await withTaskGroup(
+            of: Result<IntradayPriceSeries, Error>.self
+        ) { group in
+            for symbol in symbols {
+                group.addTask {
+                    do {
+                        return .success(try await self.fetchIntradaySeries(for: symbol))
+                    } catch {
+                        return .failure(error)
+                    }
+                }
+            }
+
+            var collected: [Result<IntradayPriceSeries, Error>] = []
+            collected.reserveCapacity(symbols.count)
+            for await result in group {
+                collected.append(result)
+            }
+            return collected
+        }
+
+        var seriesBySymbol: [String: IntradayPriceSeries] = [:]
+        var firstError: Error?
+        for result in results {
+            switch result {
+            case .success(let series):
+                seriesBySymbol[series.symbol] = series
+            case .failure(let error):
+                if firstError == nil {
+                    firstError = error
+                }
+            }
+        }
+
+        // Partial success is useful for single-ticker people; for multi-ticker
+        // (Elon) the hydrator needs every symbol and will no-op if any is missing.
+        if seriesBySymbol.isEmpty, let firstError {
+            throw firstError
+        }
+        return seriesBySymbol
+    }
+
     private func fetchQuote(for symbol: String) async throws -> StockQuote {
+        let data = try await fetchChartData(
+            for: symbol,
+            interval: "1d",
+            range: "1d",
+            includePrePost: true
+        )
+        return try parseQuote(data: data, symbol: symbol)
+    }
+
+    private func fetchIntradaySeries(for symbol: String) async throws -> IntradayPriceSeries {
+        let data = try await fetchChartData(
+            for: symbol,
+            interval: "5m",
+            range: "1d",
+            includePrePost: false
+        )
+        return try parseIntradaySeries(data: data, symbol: symbol)
+    }
+
+    private func fetchChartData(
+        for symbol: String,
+        interval: String,
+        range: String,
+        includePrePost: Bool
+    ) async throws -> Data {
         var components = URLComponents(string: "\(baseURL)/\(symbol)")
         components?.queryItems = [
-            URLQueryItem(name: "interval", value: "1d"),
-            URLQueryItem(name: "range", value: "1d"),
-            URLQueryItem(name: "includePrePost", value: "true")
+            URLQueryItem(name: "interval", value: interval),
+            URLQueryItem(name: "range", value: range),
+            URLQueryItem(name: "includePrePost", value: includePrePost ? "true" : "false")
         ]
 
         guard let url = components?.url else {
@@ -75,7 +145,7 @@ final class YahooFinanceStockPriceService: StockPriceServiceProtocol, @unchecked
             throw StockPriceServiceError.invalidResponse
         }
 
-        return try parseQuote(data: data, symbol: symbol)
+        return data
     }
 
     private func parseQuote(data: Data, symbol: String) throws -> StockQuote {
@@ -112,6 +182,50 @@ final class YahooFinanceStockPriceService: StockPriceServiceProtocol, @unchecked
             previousClose: previousClose,
             currency: meta.currency ?? "USD"
         )
+    }
+
+    private func parseIntradaySeries(data: Data, symbol: String) throws -> IntradayPriceSeries {
+        let decoder = JSONDecoder()
+        let payload = try decoder.decode(YahooChartResponse.self, from: data)
+
+        guard let result = payload.chart.result?.first,
+              let meta = result.meta else {
+            throw StockPriceServiceError.missingSymbol(symbol)
+        }
+
+        let quoteMeta = QuotePriceResolver.Meta(
+            regularMarketPrice: meta.regularMarketPrice,
+            preMarketPrice: meta.preMarketPrice,
+            postMarketPrice: meta.postMarketPrice,
+            chartPreviousClose: meta.chartPreviousClose,
+            previousClose: meta.previousClose
+        )
+        guard let previousClose = QuotePriceResolver.previousClose(from: quoteMeta),
+              previousClose > 0 else {
+            throw StockPriceServiceError.missingSymbol(symbol)
+        }
+
+        let timestamps = result.timestamp ?? []
+        let closes = result.indicators?.quote?.first?.close ?? []
+        let count = min(timestamps.count, closes.count)
+
+        var points: [IntradayPriceSeries.Point] = []
+        points.reserveCapacity(count)
+        for index in 0..<count {
+            guard let close = closes[index], close > 0 else { continue }
+            points.append(
+                IntradayPriceSeries.Point(
+                    timestamp: Date(timeIntervalSince1970: TimeInterval(timestamps[index])),
+                    price: close
+                )
+            )
+        }
+
+        guard !points.isEmpty else {
+            throw StockPriceServiceError.missingSymbol(symbol)
+        }
+
+        return IntradayPriceSeries(symbol: symbol, previousClose: previousClose, points: points)
     }
 }
 
@@ -210,6 +324,16 @@ private struct YahooChart: Decodable {
 
 private struct YahooChartResult: Decodable {
     let meta: YahooChartMeta?
+    let timestamp: [Int]?
+    let indicators: YahooChartIndicators?
+}
+
+private struct YahooChartIndicators: Decodable {
+    let quote: [YahooChartQuote]?
+}
+
+private struct YahooChartQuote: Decodable {
+    let close: [Double?]?
 }
 
 private struct YahooChartMeta: Decodable {

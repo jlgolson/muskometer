@@ -19,4 +19,13 @@ enum StockPriceServiceError: LocalizedError {
 
 protocol StockPriceServiceProtocol: Sendable {
     func fetchQuotes(for symbols: [String]) async throws -> [StockQuote]
+    /// Day chart closes (e.g. 5m bars) keyed by symbol for sparkline hydration.
+    func fetchIntradaySeries(for symbols: [String]) async throws -> [String: IntradayPriceSeries]
+}
+
+extension StockPriceServiceProtocol {
+    /// Default: no intraday history (tests / stubs).
+    func fetchIntradaySeries(for symbols: [String]) async throws -> [String: IntradayPriceSeries] {
+        [:]
+    }
 }

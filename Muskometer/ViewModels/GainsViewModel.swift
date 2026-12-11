@@ -26,6 +26,10 @@ final class GainsViewModel {
     private(set) var enabledNotificationThresholdIDs: Set<String>
     /// Shown when the user enables a gain threshold but notification auth is denied.
     private(set) var notificationAuthorizationMessage: String?
+    /// Snapshot of the menu bar label while the MenuBarExtra popover is open.
+    /// Keeps the status-item content-sized but prevents live width changes (person
+    /// switch / quote refresh) from sliding the anchored popover.
+    private(set) var frozenMenuBarLabel: FrozenMenuBarLabel?
 
     let settings: AppSettings
     let updateCoordinator: UpdateCoordinator
@@ -50,6 +54,7 @@ final class GainsViewModel {
     private var pendingClosingDate: Date?
     private var closingWindowElapsed = false
     private var closingRetryTask: Task<Void, Never>?
+    private var sparklineHydrationTask: Task<Void, Never>?
     private var lifecycle = UUID()
     private var holdingsToken: UUID?
     private var holdingsTasks: [UUID: Task<Void, Never>] = [:]
@@ -100,6 +105,10 @@ final class GainsViewModel {
     func start() {
         guard !hasStarted else { return }
         hasStarted = true
+        // Surface last RTH sparkline before the first quote returns (overnight / person switch).
+        syncIntradaySamplesFromStore()
+        // Fill today's sparkline from Yahoo day-chart history (not live RTH collection alone).
+        beginSparklineHydration()
         let token = lifecycle
         let sleep = sleeper
         // Capture the observed session before any network suspension. The timer owns
@@ -227,6 +236,8 @@ final class GainsViewModel {
         refreshGeneration += 1
         refreshTask?.cancel()
         refreshTask = nil
+        sparklineHydrationTask?.cancel()
+        sparklineHydrationTask = nil
         holdingsTasks.values.forEach { $0.cancel() }
         holdingsToken = nil
         quoteTasks.values.forEach { $0.cancel() }
@@ -367,6 +378,8 @@ final class GainsViewModel {
 
     @discardableResult
     private func beginHoldingsSync(force: Bool) -> Task<Void, Never>? {
+        // Verified Form 4 reconstruction is Elon/TSLA+SPCX today; other people use seeded defaults.
+        guard settings.selectedProfile.supportsSECForm4Reconstruction else { return nil }
         guard !isSyncingHoldings, force || settings.needsHoldingsSync,
               holdingsTasks.count < Self.maximumPhysicalRequests else { return nil }
         let token = UUID(), epoch = lifecycle
@@ -445,9 +458,10 @@ final class GainsViewModel {
         return "Ownership updated: " + parts.joined(separator: " · ")
     }
 
-    /// Market-cap parity presentation for the TSLA/SPCX merger card.
+    /// Market-cap parity presentation for the TSLA/SPCX merger card (Elon-only).
     /// Uses live snapshot quotes + settings outstanding (bundled defaults when never synced).
     var mergerParityPresentation: MergerParityPresentation? {
+        guard settings.selectedProfile.supportsMergerMarketCapParity else { return nil }
         guard let snapshot else { return nil }
         guard let tsla = snapshot.holdings.first(where: { $0.symbol == "TSLA" }),
               let spcx = snapshot.holdings.first(where: { $0.symbol == "SPCX" }) else {
@@ -459,6 +473,19 @@ final class GainsViewModel {
             tslaOutstanding: settings.sharesOutstanding(for: "TSLA"),
             spcxOutstanding: settings.sharesOutstanding(for: "SPCX")
         )
+    }
+
+    /// Switches the tracked person, reloads person-scoped UI state, and refreshes quotes.
+    func selectPerson(id: String) {
+        let previous = settings.selectedPersonID
+        settings.selectPerson(id: id)
+        guard settings.selectedPersonID != previous else { return }
+        snapshot = nil
+        hasStaleData = false
+        errorMessage = nil
+        holdingsSyncMessage = nil
+        holdingsOwnershipChangeMessage = nil
+        reloadPersistedDisplayState()
     }
 
     /// Outstanding provenance line for the parity card (“TSLA … · SPCX …”).
@@ -497,6 +524,27 @@ final class GainsViewModel {
         if snapshot.combinedPaperGain > 0 { return .positive }
         if snapshot.combinedPaperGain < 0 { return .negative }
         return .neutral
+    }
+
+    /// Capture the current status-item presentation for the duration of an open popover.
+    func freezeMenuBarLabelForOpenPopover() {
+        guard frozenMenuBarLabel == nil else { return }
+        frozenMenuBarLabel = FrozenMenuBarLabel(
+            title: menuBarTitle,
+            gainColor: gainColor,
+            showsLoadingIndicator: isLoading && snapshot == nil
+        )
+    }
+
+    /// Resume live status-item sizing after the popover closes.
+    func unfreezeMenuBarLabelAfterPopoverClose() {
+        frozenMenuBarLabel = nil
+    }
+
+    struct FrozenMenuBarLabel: Equatable {
+        let title: String
+        let gainColor: GainColor
+        let showsLoadingIndicator: Bool
     }
 
     var marketCloseStatusLabel: String? {
@@ -558,7 +606,7 @@ final class GainsViewModel {
     func copyShareToPasteboard() -> Bool {
         guard let snapshot else { return false }
 
-        let parity = settings.showMergerParityCard ? mergerParityPresentation : nil
+        let parity = shareParityPresentation
         return ShareImageExporter.copyToPasteboard(
             snapshot: snapshot,
             profile: settings.selectedProfile,
@@ -572,7 +620,7 @@ final class GainsViewModel {
     @discardableResult
     func presentSystemShare() -> Bool {
         guard let snapshot else { return false }
-        let parity = settings.showMergerParityCard ? mergerParityPresentation : nil
+        let parity = shareParityPresentation
         let items = ShareImageExporter.shareItems(
             snapshot: snapshot,
             profile: settings.selectedProfile,
@@ -581,6 +629,12 @@ final class GainsViewModel {
             parity: parity
         )
         return ShareSheetPresenter.present(items: items)
+    }
+
+    private var shareParityPresentation: MergerParityPresentation? {
+        guard settings.selectedProfile.supportsMergerMarketCapParity,
+              settings.showMergerParityCard else { return nil }
+        return mergerParityPresentation
     }
 
     func clearActiveMilestone() {
@@ -748,6 +802,45 @@ final class GainsViewModel {
         intradaySamples = intradayGainSampleStore.loadSamples(for: personID)
     }
 
+    /// Hydrates today's sparkline from Yahoo 5m day-chart closes.
+    /// Elon stacks TSLA+SPCX paper gains; other people use their single ticker.
+    private func beginSparklineHydration() {
+        sparklineHydrationTask?.cancel()
+        let personID = settings.selectedPersonID
+        let holdings = settings.holdings.map { (symbol: $0.symbol, shareCount: $0.shareCount) }
+        let symbols = holdings.map(\.symbol)
+        let epoch = lifecycle
+        let priceService = stockService
+        let calendar = IntradayGainSampleStore.easternCalendar()
+
+        sparklineHydrationTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let seriesBySymbol = try await priceService.fetchIntradaySeries(for: symbols)
+                let samples = SparklineHydrator.combinedSamples(
+                    holdings: holdings,
+                    seriesBySymbol: seriesBySymbol
+                )
+                guard !Task.isCancelled, self.lifecycle == epoch else { return }
+                guard self.settings.selectedPersonID == personID else { return }
+                guard !samples.isEmpty else { return }
+
+                let dayKey = IntradayGainSampleStore.dayKey(
+                    for: samples.last?.timestamp ?? self.dateProvider(),
+                    calendar: calendar
+                )
+                self.intradayGainSampleStore.replaceSamples(
+                    samples,
+                    personID: personID,
+                    dayKey: dayKey
+                )
+                self.syncIntradaySamplesFromStore()
+            } catch {
+                // Keep any persisted / live samples; hydration is best-effort.
+            }
+        }
+    }
+
     private func offMarketSleepInterval() -> TimeInterval {
         let now = dateProvider()
         if let nextOpen = marketHours.nextOpenDate(from: now) {
@@ -780,7 +873,7 @@ final class GainsViewModel {
         return wasQuotable ? .sleepThenRefresh : .refreshImmediately
     }
 
-    enum GainColor {
+    enum GainColor: Equatable {
         case positive
         case negative
         case neutral

@@ -142,6 +142,159 @@ final class GainsViewModelMergerParityPresentationTests: XCTestCase {
         )
         XCTAssertEqual(presentation, expected)
     }
+
+    func testSelectPersonHidesParityAndUsesNewSymbols() async throws {
+        let settings = makeSettings()
+        let stock = FilteringMockStockService(quotes: [
+            StockQuote(symbol: "TSLA", displayName: "Tesla", currentPrice: 100, previousClose: 90, currency: "USD"),
+            StockQuote(symbol: "SPCX", displayName: "SpaceX", currentPrice: 50, previousClose: 40, currency: "USD"),
+            StockQuote(symbol: "AMZN", displayName: "Amazon", currentPrice: 200, previousClose: 190, currency: "USD"),
+        ])
+        let viewModel = GainsViewModel(
+            settings: settings,
+            stockService: stock,
+            outstandingSyncServiceFactory: { MockIssuerOutstandingSyncService(result: [:]) }
+        )
+
+        await viewModel.refresh(force: true)
+        XCTAssertNotNil(viewModel.mergerParityPresentation)
+        XCTAssertEqual(Set(viewModel.snapshot?.holdings.map(\.symbol) ?? []), Set(["TSLA", "SPCX"]))
+
+        viewModel.selectPerson(id: TrackedPersonProfile.bezos.id)
+        XCTAssertNil(viewModel.snapshot)
+        XCTAssertNil(viewModel.mergerParityPresentation)
+        XCTAssertEqual(settings.selectedPersonID, TrackedPersonProfile.bezos.id)
+
+        await viewModel.refresh(force: true)
+        XCTAssertEqual(Set(viewModel.snapshot?.holdings.map(\.symbol) ?? []), Set(["AMZN"]))
+        XCTAssertNil(viewModel.mergerParityPresentation)
+        XCTAssertEqual(viewModel.snapshot?.holdings.first?.shareCount, 883_639_198)
+    }
+
+    func testSelectPersonRestoresElonSparklineSamples() async throws {
+        let suiteName = "MuskometerTests-person-sparkline-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        let settings = AppSettings(defaults: defaults)
+
+        let rth = try EasternTestDates.date(year: 2026, month: 6, day: 30, hour: 11)
+        let calendar = EasternTestDates.calendar()
+        let store = IntradayGainSampleStore(
+            defaults: defaults,
+            calendar: calendar,
+            marketHours: FixedMarketHours(isOpen: true),
+            now: { rth }
+        )
+        store.append(personID: TrackedPersonProfile.musk.id, combinedPaperGain: 1_000_000, at: rth)
+        store.append(personID: TrackedPersonProfile.musk.id, combinedPaperGain: 2_000_000, at: rth.addingTimeInterval(60))
+
+        let stock = FilteringMockStockService(quotes: [
+            StockQuote(symbol: "TSLA", displayName: "Tesla", currentPrice: 100, previousClose: 90, currency: "USD"),
+            StockQuote(symbol: "SPCX", displayName: "SpaceX", currentPrice: 50, previousClose: 40, currency: "USD"),
+            StockQuote(symbol: "NVDA", displayName: "NVIDIA", currentPrice: 120, previousClose: 110, currency: "USD"),
+        ])
+        let viewModel = GainsViewModel(
+            settings: settings,
+            stockService: stock,
+            outstandingSyncServiceFactory: { MockIssuerOutstandingSyncService(result: [:]) },
+            intradayGainSampleStore: store,
+            dateProvider: { rth }
+        )
+
+        viewModel.start()
+        XCTAssertEqual(viewModel.intradaySamples.count, 2)
+
+        viewModel.selectPerson(id: TrackedPersonProfile.huang.id)
+        XCTAssertTrue(viewModel.intradaySamples.isEmpty, "Huang has no sparkline samples yet")
+
+        viewModel.selectPerson(id: TrackedPersonProfile.musk.id)
+        XCTAssertEqual(viewModel.intradaySamples.map(\.combinedPaperGain), [1_000_000, 2_000_000])
+    }
+
+    func testSparklineHydratesFromYahooDayChartOnStart() async throws {
+        let suite = "RefreshLifecycle-sparkline-hydrate-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let settings = AppSettings(defaults: defaults)
+        settings.selectPerson(id: TrackedPersonProfile.huang.id)
+        settings.setShareCount(1_000, for: "NVDA")
+
+        let t0 = try EasternTestDates.date(year: 2026, month: 6, day: 30, hour: 10)
+        let t1 = try EasternTestDates.date(year: 2026, month: 6, day: 30, hour: 10, minute: 5)
+        let stock = HydratingMockStockService(
+            quotes: [
+                StockQuote(symbol: "NVDA", displayName: "NVIDIA", currentPrice: 103, previousClose: 100, currency: "USD"),
+            ],
+            series: [
+                "NVDA": IntradayPriceSeries(
+                    symbol: "NVDA",
+                    previousClose: 100,
+                    points: [
+                        .init(timestamp: t0, price: 101),
+                        .init(timestamp: t1, price: 103),
+                    ]
+                ),
+            ]
+        )
+        let store = IntradayGainSampleStore(
+            defaults: defaults,
+            calendar: EasternTestDates.calendar(),
+            marketHours: FixedMarketHours(isOpen: false),
+            now: { t1 }
+        )
+        let viewModel = GainsViewModel(
+            settings: settings,
+            stockService: stock,
+            outstandingSyncServiceFactory: { MockIssuerOutstandingSyncService(result: [:]) },
+            marketHours: FixedMarketHours(isOpen: false),
+            intradayGainSampleStore: store,
+            dateProvider: { t1 },
+            sleeper: { _ in try await Task.sleep(for: .seconds(60)) }
+        )
+
+        viewModel.start()
+        for _ in 0..<10_000 {
+            if viewModel.intradaySamples.map(\.combinedPaperGain) == [1_000, 3_000] { break }
+            await Task.yield()
+        }
+        XCTAssertEqual(viewModel.intradaySamples.map(\.combinedPaperGain), [1_000, 3_000])
+        viewModel.stop()
+    }
+}
+
+@MainActor
+final class FilteringMockStockService: StockPriceServiceProtocol {
+    let quotes: [StockQuote]
+
+    init(quotes: [StockQuote]) {
+        self.quotes = quotes
+    }
+
+    func fetchQuotes(for symbols: [String]) async throws -> [StockQuote] {
+        let wanted = Set(symbols)
+        return quotes.filter { wanted.contains($0.symbol) }
+    }
+}
+
+@MainActor
+final class HydratingMockStockService: StockPriceServiceProtocol {
+    let quotes: [StockQuote]
+    let series: [String: IntradayPriceSeries]
+
+    init(quotes: [StockQuote], series: [String: IntradayPriceSeries]) {
+        self.quotes = quotes
+        self.series = series
+    }
+
+    func fetchQuotes(for symbols: [String]) async throws -> [StockQuote] {
+        let wanted = Set(symbols)
+        return quotes.filter { wanted.contains($0.symbol) }
+    }
+
+    func fetchIntradaySeries(for symbols: [String]) async throws -> [String: IntradayPriceSeries] {
+        let wanted = Set(symbols)
+        return series.filter { wanted.contains($0.key) }
+    }
 }
 
 @MainActor

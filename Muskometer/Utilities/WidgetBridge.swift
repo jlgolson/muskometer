@@ -104,11 +104,14 @@ enum WidgetBridge {
     static let maxSparklineSamples = 400
 
     static func loadCatalog(defaults: UserDefaults = AppGroup.sharedDefaults) -> WidgetCatalog {
-        if let data = defaults.data(forKey: catalogKey),
+        if let data = AppGroup.readCatalogData() ?? defaults.data(forKey: catalogKey),
            let catalog = try? JSONDecoder().decode(WidgetCatalog.self, from: data) {
             return catalog
         }
-        if let legacy = loadLegacyPayload(defaults: defaults) {
+        // Legacy single-person payload (UserDefaults-only, pre file catalog).
+        if let data = defaults.data(forKey: legacyPayloadKey)
+            ?? AppGroup.sharedDefaults.data(forKey: legacyPayloadKey),
+           let legacy = try? JSONDecoder().decode(WidgetSharedPayload.self, from: data) {
             let person = WidgetPersonPayload(
                 personID: legacy.personID,
                 displayName: legacy.displayName,
@@ -136,22 +139,23 @@ enum WidgetBridge {
 
     static func saveCatalog(_ catalog: WidgetCatalog, defaults: UserDefaults = AppGroup.sharedDefaults) {
         guard let data = try? JSONEncoder().encode(catalog) else { return }
+        // Prefer the App Group container file (survives when suite Preferences stay empty).
+        if AppGroup.writeCatalogData(data) {
+            return
+        }
+        // Test hosts / unsigned builds: fall back to the injected defaults suite.
         defaults.set(data, forKey: catalogKey)
         defaults.removeObject(forKey: legacyPayloadKey)
     }
 
-    private static func loadLegacyPayload(defaults: UserDefaults) -> WidgetSharedPayload? {
-        guard let data = defaults.data(forKey: legacyPayloadKey) else { return nil }
-        return try? JSONDecoder().decode(WidgetSharedPayload.self, from: data)
-    }
-
     /// Publishes every tracked person (holdings + full sparkline) so each widget instance can pick independently.
+    @discardableResult
     static func publishCatalog(
         people: [WidgetPersonPayload],
         menuletPersonID: String,
         defaults: UserDefaults = AppGroup.sharedDefaults,
         reloadTimelines: Bool = true
-    ) {
+    ) -> Bool {
         var map: [String: WidgetPersonPayload] = [:]
         for var person in people {
             person.sparklineSamples = Array(person.sparklineSamples.suffix(maxSparklineSamples))
@@ -163,11 +167,14 @@ enum WidgetBridge {
             publishedAt: .now
         )
         saveCatalog(catalog, defaults: defaults)
+        let published = AppGroup.catalogFileURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+            || defaults.data(forKey: catalogKey) != nil
 
-        guard reloadTimelines else { return }
+        guard reloadTimelines else { return published }
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadTimelines(ofKind: kind)
         #endif
+        return published
     }
 
     /// Keeps samples for the current Eastern trading day (or the snapshot’s day when that is today).

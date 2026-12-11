@@ -72,9 +72,10 @@ struct MuskometerTimelineProvider: AppIntentTimelineProvider {
     private func makeEntry(for person: WidgetPersonOption) async -> MuskometerTimelineEntry {
         var payload = basePayload(for: person)
         let holdings = payload.holdings
+        let fallbackSparkline = payload.sparklineSamples
 
         async let quoteTask: WidgetSnapshotPayload? = refreshSnapshot(holdings: holdings)
-        async let sparkTask: [GainSample] = hydrateSparkline(holdings: holdings, fallback: payload.sparklineSamples)
+        async let sparkTask: [GainSample] = hydrateSparkline(holdings: holdings, fallback: fallbackSparkline)
 
         let refreshed = await quoteTask
         let sparkline = await sparkTask

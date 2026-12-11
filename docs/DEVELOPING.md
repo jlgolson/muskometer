@@ -111,8 +111,47 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for how the pieces connect.
 
 1. Open the project in Xcode.
 2. Select the **Muskometer** target → **Signing & Capabilities**.
-3. Set your **Team** (Personal Team is fine for local dev).
+3. Set your **Team** (paid team `Y3CW6K792Q` for Mikado / release parity; Personal Team is fine for unsigned-less local runs).
 4. Bundle ID: `org.muskometer.app` (change if it conflicts with your account).
+5. Repeat Team selection on the **MuskometerWidget** target (`org.muskometer.app.widget`).
+
+### App Groups (required for Desktop widgets) — one-time portal / Xcode
+
+Desktop widgets share a per-person catalog through App Group `group.org.muskometer.app`. A **wildcard** “Mac Team Provisioning Profile: \*” can codesign the App Group entitlement into the binary while the **profile omits** `com.apple.security.application-groups`. Then the group container may appear empty (no `widget-catalog.json` / Preferences) and widgets cannot read the menulet’s dense sparkline samples.
+
+**Do this once per Apple team** (Account Holder or Admin):
+
+#### Option A — Xcode (usually enough)
+
+1. Xcode → **Muskometer** target → **Signing & Capabilities** → **+ Capability** → **App Groups**.
+2. Check **`group.org.muskometer.app`** (create it if missing).
+3. Repeat on **MuskometerWidget** (same group checked).
+4. Ensure **Team** is the paid team (`Y3CW6K792Q`), not a Personal Team, on **both** targets.
+5. Build once with automatic signing so Xcode registers **explicit** App IDs and regenerates Mac Development profiles:
+   ```bash
+   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+   xcodebuild -scheme Muskometer -configuration Debug -destination 'platform=macOS' \
+     DEVELOPMENT_TEAM=Y3CW6K792Q \
+     -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
+     build
+   ```
+6. Confirm the embedded profile is **not** wildcard and includes App Groups:
+   ```bash
+   ./scripts/check-app-group-profile.sh path/to/Muskometer.app
+   ```
+
+#### Option B — developer.apple.com
+
+1. [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/identifiers/list) → **Identifiers** → **+** → register App Group `group.org.muskometer.app` (if missing).
+2. Register / edit **explicit** App IDs (not `*`):
+   - `org.muskometer.app`
+   - `org.muskometer.app.widget`
+3. For **each** App ID: enable **App Groups** → **Configure** → assign `group.org.muskometer.app` → Save.
+4. Profiles that used the old App ID are invalid — delete stale Mac Development profiles for these IDs (or let Xcode regenerate with **Automatically manage signing** + `-allowProvisioningUpdates`).
+5. Rebuild and re-run `./scripts/check-app-group-profile.sh`.
+
+After a good profile: launch the app, then
+`~/Library/Group Containers/group.org.muskometer.app/widget-catalog.json` should appear with dense `sparklineSamples`.
 
 ### Recommended: local xcconfig (no pbxproj edits)
 
@@ -133,13 +172,14 @@ Public releases use **`./scripts/release.sh`** (Developer ID + notarization + Sp
 
 ## Entitlements
 
-`Muskometer/Muskometer.entitlements`:
+`Muskometer/Muskometer.entitlements` and `MuskometerWidget/MuskometerWidget.entitlements`:
 
 - `com.apple.security.app-sandbox` — enabled
+- `com.apple.security.application-groups` — `group.org.muskometer.app` (menu bar ↔ WidgetKit catalog; **must** be on the provisioning profile, not only in the entitlements plist)
 - `com.apple.security.network.client` — outbound HTTPS (Yahoo, SEC, Sparkle feed/enclosures)
-- `com.apple.security.temporary-exception.mach-lookup.global-name` — Sparkle installer XPC (`*-spks` / `*-spki`)
+- `com.apple.security.temporary-exception.mach-lookup.global-name` — Sparkle installer XPC (`*-spks` / `*-spki`) on the app target only
 
-No Keychain access entitlement, no arbitrary file access beyond UserDefaults.
+No Keychain access entitlement. Widget catalog prefers `widget-catalog.json` in the App Group container (UserDefaults suite mirrored when the group is authorized).
 
 ## Useful commands
 

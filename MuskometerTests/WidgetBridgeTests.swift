@@ -47,18 +47,30 @@ final class WidgetBridgeTests: XCTestCase {
             sparklineSamples: Array(dense.prefix(40))
         )
 
-        WidgetBridge.publishCatalog(
+        let published = WidgetBridge.publishCatalog(
             people: [musk, mark],
             menuletPersonID: "musk",
             defaults: defaults,
             reloadTimelines: false
         )
+        XCTAssertTrue(published)
 
         let catalog = WidgetBridge.loadCatalog(defaults: defaults)
         XCTAssertEqual(catalog.people.count, 2)
         XCTAssertEqual(catalog.people["musk"]?.sparklineSamples.count, 120)
         XCTAssertEqual(catalog.people["zuckerberg"]?.holdings.first?.symbol, "META")
         XCTAssertEqual(WidgetBridge.personPayload(id: "zuckerberg", defaults: defaults)?.snapshot?.combinedPaperGain, 1_000)
+    }
+
+    func testAppGroupProbeReportsContainerState() {
+        // Unsigned test hosts often lack a group container; the probe must not crash.
+        let probe = AppGroup.probeSharedContainer()
+        if probe.containerResolved {
+            XCTAssertNotNil(probe.catalogURL)
+        } else {
+            XCTAssertFalse(probe.catalogWritable)
+            XCTAssertNil(probe.catalogURL)
+        }
     }
 
     func testSnapshotFromQuotesStacksMultiHoldingPaperGain() {

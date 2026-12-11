@@ -170,6 +170,8 @@ Public releases use **`./scripts/release.sh`** (Developer ID + notarization + Sp
 ./scripts/release.sh --preflight   # then ./scripts/release.sh
 ```
 
+**Release vs Debug entitlements:** Developer ID archives fail when App Groups are in the entitlements but the team has no **Developer ID** provisioning profile that authorizes `group.org.muskometer.app` on the explicit App IDs. Until those profiles exist, **Release** uses `Muskometer.Release.entitlements` / `MuskometerWidget.Release.entitlements` (sandbox + network, no App Groups). Widgets still load via Edit Widget + Yahoo; menu-bar → widget catalog sync needs Debug entitlements (with App Groups) plus the portal/Xcode steps above. After Developer ID profiles are installed, point both Release `CODE_SIGN_ENTITLEMENTS` build settings back at the App Group plists (or set `PROVISIONING_PROFILE_SPECIFIER` and keep App Groups).
+
 ## Entitlements
 
 `Muskometer/Muskometer.entitlements` and `MuskometerWidget/MuskometerWidget.entitlements`:

@@ -271,6 +271,10 @@ struct PopoverContentView: View {
         let displayGain = scrubbedSample?.combinedPaperGain ?? snapshot.combinedPaperGain
         let displayPercent = scrubbedSample.map { snapshot.percentChange(forGain: $0.combinedPaperGain) }
             ?? snapshot.combinedPercentChange
+        // Scrub updates must be instant — numericText + 0.25s smooth blurs a fast drag.
+        // Keep a short settle animation only when returning to the live end-of-series value.
+        let isScrubbing = scrubbedSample != nil
+        let valueAnimation: Animation? = isScrubbing ? nil : .smooth(duration: 0.12)
         let gainA11y = snapshot.holdings.count > 1
             ? "Combined paper gain or loss today"
             : "Paper gain or loss today"
@@ -288,8 +292,8 @@ struct PopoverContentView: View {
                         .font(.system(size: 28, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(combinedColor(for: displayGain))
-                        .contentTransition(.numericText())
-                        .animation(.smooth(duration: 0.25), value: displayGain)
+                        .contentTransition(isScrubbing ? .identity : .numericText())
+                        .animation(valueAnimation, value: displayGain)
                         .accessibilityLabel(gainA11y)
                         .accessibilityValue(CurrencyFormatter.formatCurrency(displayGain))
 
@@ -298,8 +302,8 @@ struct PopoverContentView: View {
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(combinedColor(for: displayGain))
-                        .contentTransition(.numericText())
-                        .animation(.smooth(duration: 0.25), value: displayPercent)
+                        .contentTransition(isScrubbing ? .identity : .numericText())
+                        .animation(valueAnimation, value: displayPercent)
                         .accessibilityLabel(percentA11y)
                         .accessibilityValue(CurrencyFormatter.formatPercent(displayPercent))
                 }

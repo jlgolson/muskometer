@@ -84,6 +84,35 @@
 		A1000000000000000000005D /* RefreshLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000005D /* RefreshLifecycleTests.swift */; };
 		A1000000000000000000005E /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = A22000000000000000000001 /* Sparkle */; };
 		A1000000000000000000005F /* SparkleUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000005E /* SparkleUpdater.swift */; };
+		W10000000000000000000001 /* AppGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = W20000000000000000000001 /* AppGroup.swift */; };
+		W10000000000000000000002 /* WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = W20000000000000000000002 /* WidgetBridge.swift */; };
+		W10000000000000000000003 /* WidgetBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = W20000000000000000000003 /* WidgetBridgeTests.swift */; };
+		W10000000000000000000010 /* MuskometerWidgetBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = W20000000000000000000010 /* MuskometerWidgetBundle.swift */; };
+		W10000000000000000000011 /* MuskometerTodayWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = W20000000000000000000011 /* MuskometerTodayWidget.swift */; };
+		W10000000000000000000014 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = W20000000000000000000014 /* Assets.xcassets */; };
+		W10000000000000000000030 /* MuskometerWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = W30000000000000000000001 /* MuskometerWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		W10000000000000000000020 /* CurrencyFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* CurrencyFormatter.swift */; };
+		W10000000000000000000021 /* GainSummaryFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* GainSummaryFormatter.swift */; };
+		W10000000000000000000022 /* GainSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000031 /* GainSample.swift */; };
+		W10000000000000000000023 /* GainSparklineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000033 /* GainSparklineView.swift */; };
+		W10000000000000000000024 /* StockQuote.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* StockQuote.swift */; };
+		W10000000000000000000025 /* GainsSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* GainsSnapshot.swift */; };
+		W10000000000000000000026 /* PortfolioHolding.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* PortfolioHolding.swift */; };
+		W10000000000000000000027 /* MarketHoursService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* MarketHoursService.swift */; };
+		W10000000000000000000028 /* QuotePriceResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000044 /* QuotePriceResolver.swift */; };
+		W10000000000000000000029 /* StockPriceServiceProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* StockPriceServiceProtocol.swift */; };
+		W1000000000000000000002A /* YahooFinanceStockPriceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* YahooFinanceStockPriceService.swift */; };
+		W1000000000000000000002B /* MuskometerNetworking.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000003E /* MuskometerNetworking.swift */; };
+		W1000000000000000000002C /* AppURLs.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000001C /* AppURLs.swift */; };
+		W1000000000000000000002D /* AppGroup.swift in Sources */ = {isa = PBXBuildFile; fileRef = W20000000000000000000001 /* AppGroup.swift */; };
+		W1000000000000000000002E /* WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = W20000000000000000000002 /* WidgetBridge.swift */; };
+		W1000000000000000000002F /* IntradayPriceSeries.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000060 /* IntradayPriceSeries.swift */; };
+		W10000000000000000000031 /* MergerMarketCapParity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000051 /* MergerMarketCapParity.swift */; };
+		W10000000000000000000032 /* WidgetSparklineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = W20000000000000000000015 /* WidgetSparklineView.swift */; };
+		W10000000000000000000033 /* WidgetPersonConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = W20000000000000000000016 /* WidgetPersonConfiguration.swift */; };
+		W10000000000000000000034 /* SparklineHydrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000061 /* SparklineHydrator.swift */; };
+		W10000000000000000000035 /* TrackedPersonProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000023 /* TrackedPersonProfile.swift */; };
+		W10000000000000000000036 /* SPCXHoldings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000001D /* SPCXHoldings.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -167,6 +196,17 @@
 		A2000000000000000000005C /* InterfaceAndCalendarTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InterfaceAndCalendarTests.swift; sourceTree = "<group>"; };
 		A2000000000000000000005D /* RefreshLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RefreshLifecycleTests.swift; sourceTree = "<group>"; };
 		A2000000000000000000005E /* SparkleUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SparkleUpdater.swift; sourceTree = "<group>"; };
+		W20000000000000000000001 /* AppGroup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGroup.swift; sourceTree = "<group>"; };
+		W20000000000000000000002 /* WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetBridge.swift; sourceTree = "<group>"; };
+		W20000000000000000000003 /* WidgetBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetBridgeTests.swift; sourceTree = "<group>"; };
+		W20000000000000000000010 /* MuskometerWidgetBundle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MuskometerWidgetBundle.swift; sourceTree = "<group>"; };
+		W20000000000000000000011 /* MuskometerTodayWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MuskometerTodayWidget.swift; sourceTree = "<group>"; };
+		W20000000000000000000012 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		W20000000000000000000013 /* MuskometerWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MuskometerWidget.entitlements; sourceTree = "<group>"; };
+		W20000000000000000000014 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		W30000000000000000000001 /* MuskometerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MuskometerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		W20000000000000000000015 /* WidgetSparklineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSparklineView.swift; sourceTree = "<group>"; };
+		W20000000000000000000016 /* WidgetPersonConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetPersonConfiguration.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -186,6 +226,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		W40000000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXContainerItemProxy section */
@@ -196,6 +243,13 @@
 			remoteGlobalIDString = A60000000000000000000001;
 			remoteInfo = Muskometer;
 		};
+		WB0000000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A70000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = W60000000000000000000001;
+			remoteInfo = MuskometerWidget;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXTargetDependency section */
@@ -204,6 +258,11 @@
 			target = A60000000000000000000001 /* Muskometer */;
 			targetProxy = AB0000000000000000000001 /* PBXContainerItemProxy */;
 		};
+		WB0000000000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = W60000000000000000000001 /* MuskometerWidget */;
+			targetProxy = WB0000000000000000000001 /* PBXContainerItemProxy */;
+		};
 /* End PBXTargetDependency section */
 
 /* Begin PBXGroup section */
@@ -211,6 +270,7 @@
 			isa = PBXGroup;
 			children = (
 				A50000000000000000000002 /* Muskometer */,
+				W50000000000000000000001 /* MuskometerWidget */,
 				A5000000000000000000000B /* MuskometerTests */,
 				A50000000000000000000003 /* Products */,
 			);
@@ -236,6 +296,7 @@
 			isa = PBXGroup;
 			children = (
 				A30000000000000000000001 /* Muskometer.app */,
+				W30000000000000000000001 /* MuskometerWidget.appex */,
 				A30000000000000000000002 /* MuskometerTests.xctest */,
 			);
 			name = Products;
@@ -245,6 +306,7 @@
 			isa = PBXGroup;
 			children = (
 				A20000000000000000000013 /* MuskometerTests.swift */,
+				W20000000000000000000003 /* WidgetBridgeTests.swift */,
 				A2000000000000000000005A /* OwnershipSyncTests.swift */,
 				A2000000000000000000005B /* NotificationServicesTests.swift */,
 				A2000000000000000000005C /* InterfaceAndCalendarTests.swift */,
@@ -340,6 +402,8 @@
 			isa = PBXGroup;
 			children = (
 				A2000000000000000000000D /* CurrencyFormatter.swift */,
+				W20000000000000000000001 /* AppGroup.swift */,
+				W20000000000000000000002 /* WidgetBridge.swift */,
 				A2000000000000000000000E /* AppSettings.swift */,
 				A20000000000000000000017 /* GainSummaryFormatter.swift */,
 				A20000000000000000000018 /* LaunchAtLoginManager.swift */,
@@ -372,7 +436,35 @@
 			path = Resources;
 			sourceTree = "<group>";
 		};
+		W50000000000000000000001 /* MuskometerWidget */ = {
+			isa = PBXGroup;
+			children = (
+				W20000000000000000000010 /* MuskometerWidgetBundle.swift */,
+				W20000000000000000000011 /* MuskometerTodayWidget.swift */,
+				W20000000000000000000015 /* WidgetSparklineView.swift */,
+				W20000000000000000000016 /* WidgetPersonConfiguration.swift */,
+				W20000000000000000000014 /* Assets.xcassets */,
+				W20000000000000000000012 /* Info.plist */,
+				W20000000000000000000013 /* MuskometerWidget.entitlements */,
+			);
+			path = MuskometerWidget;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		W60000000000000000000010 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				W10000000000000000000030 /* MuskometerWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXNativeTarget section */
 		A60000000000000000000001 /* Muskometer */ = {
@@ -382,10 +474,12 @@
 				A60000000000000000000002 /* Sources */,
 				A40000000000000000000001 /* Frameworks */,
 				A60000000000000000000003 /* Resources */,
+				W60000000000000000000010 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				WB0000000000000000000002 /* PBXTargetDependency */,
 			);
 			name = Muskometer;
 			packageProductDependencies = (
@@ -394,6 +488,23 @@
 			productName = Muskometer;
 			productReference = A30000000000000000000001 /* Muskometer.app */;
 			productType = "com.apple.product-type.application";
+		};
+		W60000000000000000000001 /* MuskometerWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = W80000000000000000000001 /* Build configuration list for PBXNativeTarget "MuskometerWidget" */;
+			buildPhases = (
+				W60000000000000000000002 /* Sources */,
+				W40000000000000000000001 /* Frameworks */,
+				W60000000000000000000003 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = MuskometerWidget;
+			productName = MuskometerWidget;
+			productReference = W30000000000000000000001 /* MuskometerWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		A60000000000000000000004 /* MuskometerTests */ = {
 			isa = PBXNativeTarget;
@@ -424,6 +535,19 @@
 				TargetAttributes = {
 					A60000000000000000000001 = {
 						CreatedOnToolsVersion = 16.0;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.Mac = {
+								enabled = 1;
+							};
+						};
+					};
+					W60000000000000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+						SystemCapabilities = {
+							com.apple.ApplicationGroups.Mac = {
+								enabled = 1;
+							};
+						};
 					};
 					A60000000000000000000004 = {
 						CreatedOnToolsVersion = 16.0;
@@ -448,6 +572,7 @@
 			projectRoot = "";
 			targets = (
 				A60000000000000000000001 /* Muskometer */,
+				W60000000000000000000001 /* MuskometerWidget */,
 				A60000000000000000000004 /* MuskometerTests */,
 			);
 		};
@@ -459,6 +584,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				A1000000000000000000000F /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		W60000000000000000000003 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				W10000000000000000000014 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -484,6 +617,8 @@
 				A1000000000000000000000B /* SettingsView.swift in Sources */,
 				A1000000000000000000000C /* MenuBarLabelView.swift in Sources */,
 				A1000000000000000000000D /* CurrencyFormatter.swift in Sources */,
+				W10000000000000000000001 /* AppGroup.swift in Sources */,
+				W10000000000000000000002 /* WidgetBridge.swift in Sources */,
 				A1000000000000000000000E /* AppSettings.swift in Sources */,
 				A10000000000000000000012 /* MenuBarDisplayMode.swift in Sources */,
 				A10000000000000000000013 /* HoldingsSyncServiceProtocol.swift in Sources */,
@@ -546,10 +681,40 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000011 /* MuskometerTests.swift in Sources */,
+				W10000000000000000000003 /* WidgetBridgeTests.swift in Sources */,
 				A1000000000000000000005A /* OwnershipSyncTests.swift in Sources */,
 				A1000000000000000000005B /* NotificationServicesTests.swift in Sources */,
 				A1000000000000000000005C /* InterfaceAndCalendarTests.swift in Sources */,
 				A1000000000000000000005D /* RefreshLifecycleTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		W60000000000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				W10000000000000000000010 /* MuskometerWidgetBundle.swift in Sources */,
+				W10000000000000000000011 /* MuskometerTodayWidget.swift in Sources */,
+				W10000000000000000000032 /* WidgetSparklineView.swift in Sources */,
+				W10000000000000000000033 /* WidgetPersonConfiguration.swift in Sources */,
+				W10000000000000000000023 /* GainSparklineView.swift in Sources */,
+				W10000000000000000000020 /* CurrencyFormatter.swift in Sources */,
+				W10000000000000000000021 /* GainSummaryFormatter.swift in Sources */,
+				W10000000000000000000022 /* GainSample.swift in Sources */,
+				W10000000000000000000024 /* StockQuote.swift in Sources */,
+				W10000000000000000000025 /* GainsSnapshot.swift in Sources */,
+				W10000000000000000000026 /* PortfolioHolding.swift in Sources */,
+				W10000000000000000000027 /* MarketHoursService.swift in Sources */,
+				W10000000000000000000028 /* QuotePriceResolver.swift in Sources */,
+				W10000000000000000000029 /* StockPriceServiceProtocol.swift in Sources */,
+				W1000000000000000000002A /* YahooFinanceStockPriceService.swift in Sources */,
+				W1000000000000000000002B /* MuskometerNetworking.swift in Sources */,
+				W1000000000000000000002C /* AppURLs.swift in Sources */,
+				W1000000000000000000002D /* AppGroup.swift in Sources */,
+				W1000000000000000000002E /* WidgetBridge.swift in Sources */,
+				W10000000000000000000031 /* MergerMarketCapParity.swift in Sources */,
+				W1000000000000000000002F /* IntradayPriceSeries.swift in Sources */,
+				W10000000000000000000034 /* SparklineHydrator.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -693,6 +858,56 @@
 			};
 			name = Release;
 		};
+		W90000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MuskometerWidget/MuskometerWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 31;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MuskometerWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.muskometer.app.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		W90000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = MuskometerWidget/MuskometerWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 31;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = MuskometerWidget/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = org.muskometer.app.widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -719,6 +934,15 @@
 			buildConfigurations = (
 				A90000000000000000000005 /* Debug */,
 				A90000000000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		W80000000000000000000001 /* Build configuration list for PBXNativeTarget "MuskometerWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				W90000000000000000000001 /* Debug */,
+				W90000000000000000000002 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

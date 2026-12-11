@@ -29,6 +29,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where AppURLs.isWidgetOpenURL(url) {
+            Task { @MainActor in
+                _ = await MenuBarPopoverPresenter.openIfNeeded()
+            }
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         shareShortcutController?.stop()
         menuBarDisplayModeCycleController?.stop()

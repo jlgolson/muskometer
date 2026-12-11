@@ -107,6 +107,8 @@ final class GainsViewModel {
         hasStarted = true
         // Surface last RTH sparkline before the first quote returns (overnight / person switch).
         syncIntradaySamplesFromStore()
+        // Seed WidgetKit with the selected person + last sparkline before quotes return.
+        publishWidgetBridge()
         // Fill today's sparkline from Yahoo day-chart history (not live RTH collection alone).
         beginSparklineHydration()
         let token = lifecycle
@@ -486,6 +488,7 @@ final class GainsViewModel {
         holdingsSyncMessage = nil
         holdingsOwnershipChangeMessage = nil
         reloadPersistedDisplayState()
+        publishWidgetBridge()
     }
 
     /// Outstanding provenance line for the parity card (“TSLA … · SPCX …”).
@@ -748,6 +751,21 @@ final class GainsViewModel {
             trillionEasterEggMessage = nil
         }
 
+        publishWidgetBridge()
+    }
+
+    /// Mirrors the selected person, holdings, snapshot, and sparkline into the App Group for WidgetKit.
+    private func publishWidgetBridge() {
+        let profile = settings.selectedProfile
+        WidgetBridge.publish(
+            personID: profile.id,
+            displayName: profile.displayName,
+            possessiveName: profile.possessiveName,
+            tagline: profile.tagline,
+            holdings: settings.holdings,
+            snapshot: snapshot,
+            sparklineSamples: intradaySamples
+        )
     }
 
     private func advanceTradingClock() {
@@ -835,6 +853,7 @@ final class GainsViewModel {
                     dayKey: dayKey
                 )
                 self.syncIntradaySamplesFromStore()
+                self.publishWidgetBridge()
             } catch {
                 // Keep any persisted / live samples; hydration is best-effort.
             }

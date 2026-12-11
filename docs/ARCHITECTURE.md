@@ -10,7 +10,8 @@ Muskometer is a native macOS **menu bar utility** built with SwiftUI (`MenuBarEx
 | **ViewModel** | `GainsViewModel` — refresh loop, Form 4 + issuer-outstanding sync, formatted menu bar title, parity presentation |
 | **Models** | `StockQuote`, `GainsSnapshot`, `PortfolioHolding`, `MenuBarDisplayMode`, `TrackedPersonProfile` |
 | **Services** | Yahoo quotes, SEC Form 4 sync, issuer companyfacts outstanding, US market hours |
-| **Utilities** | `AppSettings` (UserDefaults), formatters, `SPCXHoldings` / `IssuerSharesOutstanding` defaults, `MergerMarketCapParity` |
+| **Utilities** | `AppSettings` (UserDefaults), formatters, `SPCXHoldings` / `IssuerSharesOutstanding` defaults, `MergerMarketCapParity`, `WidgetBridge` (App Group mirror for WidgetKit) |
+| **Widget** | `MuskometerWidget` extension — small/medium/large “Today’s Paper P/L”; reads App Group payload; optional Yahoo refresh on timeline |
 
 `GainsViewModel` is `@Observable` and `@MainActor`. Services conform to small protocols (`StockPriceServiceProtocol`, `HoldingsSyncServiceProtocol`, `MarketHoursServiceProtocol`) for test injection.
 
@@ -154,6 +155,7 @@ This is intentional for v0.1.0 — no external holiday API. **Maintainers must e
 - **Sandboxed builds** (Xcode Debug/Release product and notarized Developer ID via `scripts/release.sh`): App Sandbox + `network.client` + Sparkle installer XPC mach-lookup (`Muskometer/Muskometer.entitlements`).
 - **Public release path** (`scripts/release.sh`): Developer ID–signed, notarized, sandboxed; Sparkle for updates. **Unsigned contributor fallback** (`scripts/package-dmg.sh`): `CODE_SIGNING_ALLOWED=NO` — no embedded entitlements. See [SECURITY.md](../SECURITY.md) and [RELEASE.md](RELEASE.md).
 - Ownership counts, issuer outstanding, refresh interval, display mode, parity card toggle, launch-at-login → **UserDefaults**.
+- Selected person + holdings + latest paper-P/L snapshot + sparkline samples → **App Group** (`group.org.muskometer.app`) via `WidgetBridge` for Desktop widgets. Person selection stays in the menu bar app (glanceable widgets; no interactive person picker).
 - No local database, no analytics SDK, no API keys.
 
 ## Testing strategy

@@ -4,7 +4,7 @@ Muskometer is designed to be a **local, read-only** menu bar utility. It does no
 
 ## What stays on your Mac
 
-Preferences are stored in **UserDefaults** under the app bundle ID (`org.muskometer.app`):
+Preferences are stored in **UserDefaults** under the app bundle ID (`org.muskometer.app`). A mirrored snapshot of the selected person, holdings, today’s paper P/L, and sparkline samples is also written to the **App Group** (`group.org.muskometer.app`) so Desktop widgets can show the same numbers without leaving your Mac:
 
 - TSLA and SPCX share counts (including SEC-synced ownership defaults)
 - Issuer shares outstanding for market-cap parity (company totals, separate from ownership)
@@ -42,7 +42,7 @@ These services receive standard request metadata (IP address, TLS handshake, etc
 
 ## App Sandbox
 
-When codesigned with entitlements (Xcode builds and notarized Developer ID releases), Muskometer runs with **App Sandbox** enabled; entitlements are limited to sandboxing, outbound network client access, and Sparkle installer XPC lookup. The unsigned `package-dmg.sh` fallback does **not** embed those entitlements. See [SECURITY.md](../SECURITY.md) for the full policy.
+When codesigned with entitlements (Xcode builds and signed releases), Muskometer runs with **App Sandbox** enabled; entitlements are limited to sandboxing, outbound network client access, the App Group used by Desktop widgets, and Sparkle installer XPC lookup. The unsigned `package-dmg.sh` fallback does **not** embed those entitlements. See [SECURITY.md](../SECURITY.md) for the full policy.
 
 ## Children
 

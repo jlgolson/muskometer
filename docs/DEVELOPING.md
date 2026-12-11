@@ -89,8 +89,9 @@ muskometer/
 │   ├── Views/            # Menu bar label, popover, settings
 │   ├── Models/           # StockQuote, GainsSnapshot, holdings
 │   ├── Services/         # Yahoo Finance, Form 4 + companyfacts SEC, market hours
-│   ├── Utilities/        # Formatters, AppSettings, holdings/outstanding, parity math
+│   ├── Utilities/        # Formatters, AppSettings, holdings/outstanding, parity, WidgetBridge
 │   └── Resources/        # Assets, Info.plist, entitlements
+├── MuskometerWidget/     # WidgetKit extension (small / medium / large)
 ├── MuskometerTests/
 ├── scripts/
 │   ├── verify.sh         # Local typecheck / tests / Release / entitlements

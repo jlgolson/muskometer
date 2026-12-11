@@ -70,7 +70,16 @@ if ! echo "$ENTITLEMENTS" | grep -q "network.client"; then
   echo "FAIL: missing com.apple.security.network.client entitlement"
   exit 1
 fi
-echo "PASS: app-sandbox + network.client on $APP"
+if ! echo "$ENTITLEMENTS" | grep -q "group.org.muskometer.app"; then
+  echo "FAIL: missing App Group group.org.muskometer.app entitlement"
+  exit 1
+fi
+WIDGET=$(find "$APP/Contents/PlugIns" -name "MuskometerWidget.appex" 2>/dev/null | head -1)
+if [[ -z "$WIDGET" ]]; then
+  echo "FAIL: MuskometerWidget.appex not embedded in $APP"
+  exit 1
+fi
+echo "PASS: app-sandbox + network.client + App Group + embedded widget on $APP"
 
 echo ""
 echo "=== 5. Live Yahoo API + paper gain math ==="

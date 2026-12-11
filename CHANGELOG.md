@@ -11,7 +11,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 - **Desktop widgets** — small, medium, and large WidgetKit widgets for today’s paper P/L. Use Edit Widget to pick a person per widget instance (Elon and the other tracked people); the menu bar selection stays independent. Small stays glanceable with a dominant P/L; medium and large include a non-interactive day’s sparkline at menulet density (Yahoo 5m/1d hydrate, not a sparse downsample). Tap opens Muskometer’s menu bar popover when possible
 - **App Group catalog file** — menu bar publishes `widget-catalog.json` into `group.org.muskometer.app` (plus suite mirror). Debug widgets need App Groups on **explicit** Mac App IDs / profiles — see `docs/DEVELOPING.md` and `scripts/check-app-group-profile.sh`
 - **Editable Desktop widgets** — each instance uses `AppIntentConfiguration` (Edit Widget → Person). Widget kind is `MuskometerTodayWidget.person` so macOS drops older non-configurable instances
-- **Compact widget chrome** — gallery name **Today’s gains**; on-widget header is person + P/L only (no Muskometer brand / tagline stack)
+- **Compact widget chrome** — gallery name **Today’s gains**; on-widget header is full person name + P/L only (no Muskometer brand / tagline stack)
 
 ## [0.2.0] - 2026-12-10
 

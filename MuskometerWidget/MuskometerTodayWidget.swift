@@ -5,9 +5,9 @@ import AppIntents
 /// Desktop widget for today’s paper P/L.
 ///
 /// Density follows HIG glanceability:
-/// - **systemSmall** — first name + dominant P/L
-/// - **systemMedium** — first name + P/L/percent + full-density sparkline
-/// - **systemLarge** — first name + P/L + holdings + day’s sparkline (no scrub / no swing caption)
+/// - **systemSmall** — full name + dominant P/L
+/// - **systemMedium** — full name + P/L/percent + full-density sparkline
+/// - **systemLarge** — full name + P/L + holdings + day’s sparkline (no scrub / no swing caption)
 ///
 /// Chrome stays compact: person + P/L only — no brand + tagline stack.
 /// Each widget instance picks its own person via Edit Widget (`MuskometerWidgetConfigurationIntent`).
@@ -191,11 +191,9 @@ private struct SmallWidgetView: View {
         return CurrencyFormatter.formatCurrency(snap.combinedPaperGain)
     }
 
-    private var personLabel: String { widgetFirstName(from: entry.payload.displayName) }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(personLabel)
+            Text(entry.payload.displayName)
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -252,12 +250,11 @@ private struct MediumWidgetView: View {
     }
 
     private var samples: [GainSample] { entry.payload.sparklineSamples }
-    private var personLabel: String { widgetFirstName(from: entry.payload.displayName) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(personLabel)
+                Text(entry.payload.displayName)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -334,12 +331,11 @@ private struct LargeWidgetView: View {
     private var holdingLines: [WidgetHoldingLine] {
         entry.payload.snapshot?.lines ?? []
     }
-    private var personLabel: String { widgetFirstName(from: entry.payload.displayName) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(personLabel)
+                Text(entry.payload.displayName)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -442,10 +438,6 @@ private struct WidgetAtmosphereBackground: View {
             endPoint: .bottomTrailing
         )
     }
-}
-
-private func widgetFirstName(from displayName: String) -> String {
-    displayName.split(separator: " ").first.map(String.init) ?? displayName
 }
 
 private func widgetGainColor(_ amount: Double) -> Color {

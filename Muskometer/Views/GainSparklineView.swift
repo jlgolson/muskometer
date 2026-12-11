@@ -82,7 +82,7 @@ struct GainSparklineContent: View {
                     )
                 }
                 .contentShape(Rectangle())
-                .gesture(scrubDragGesture(layout: layout))
+                .gesture(scrubDragGesture(layout: layout, chartSize: proxy.size))
                 .onContinuousHover { phase in
                     guard scrubEnabled else { return }
                     switch phase {
@@ -101,11 +101,21 @@ struct GainSparklineContent: View {
         }
     }
 
-    private func scrubDragGesture(layout: SparklineLayout) -> some Gesture {
-        DragGesture(minimumDistance: 0)
+    private func scrubDragGesture(layout: SparklineLayout, chartSize: CGSize) -> some Gesture {
+        let chartBounds = CGRect(origin: .zero, size: chartSize)
+        return DragGesture(minimumDistance: 0)
             .onChanged { value in
                 guard scrubEnabled else { return }
+                // Ignore out-of-bounds drag updates so a leave-and-drag can't
+                // re-clamp to an edge sample after hover already cleared.
+                guard chartBounds.contains(value.location) else { return }
                 scrubbedSample = layout.nearestSample(toX: value.location.x, in: samples)
+            }
+            .onEnded { value in
+                guard scrubEnabled else { return }
+                if !chartBounds.contains(value.location) {
+                    scrubbedSample = nil
+                }
             }
     }
 

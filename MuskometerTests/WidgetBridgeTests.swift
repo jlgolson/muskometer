@@ -94,4 +94,25 @@ final class WidgetBridgeTests: XCTestCase {
         XCTAssertEqual(filtered.count, 1)
         XCTAssertEqual(filtered.first?.combinedPaperGain, 250)
     }
+
+    func testTodaysSparklineSamplesKeepsSnapshotDayWhenMatchingToday() {
+        let calendar = WidgetBridge.easternCalendar()
+        let todayNoon = calendar.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 12))!
+        let morning = calendar.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 10))!
+        let samples = [GainSample(timestamp: morning, combinedPaperGain: 100)]
+        let snapshot = WidgetSnapshotPayload(
+            combinedPaperGain: 100,
+            combinedPercentChange: 1,
+            combinedMarketValue: 1_000,
+            lastUpdated: todayNoon,
+            isQuotable: true,
+            lines: []
+        )
+        let filtered = WidgetBridge.todaysSparklineSamples(
+            from: samples,
+            now: todayNoon,
+            snapshot: snapshot
+        )
+        XCTAssertEqual(filtered.count, 1)
+    }
 }

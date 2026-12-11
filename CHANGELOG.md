@@ -8,7 +8,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 ### Added
 
-- **Desktop widgets** — small, medium, and large WidgetKit widgets for today’s paper P/L of the person selected in the menu bar app. Small stays glanceable (brand + person + P/L); medium adds percent, symbols, and market hint; large adds a non-interactive day’s sparkline (no scrub, no “Day’s swing” caption). Tap opens Muskometer’s menu bar popover when possible
+- **Desktop widgets** — small, medium, and large WidgetKit widgets for today’s paper P/L of the person selected in the menu bar app. Small stays glanceable with a dominant P/L; medium and large include a non-interactive day’s sparkline when samples exist (no scrub, no “Day’s swing” caption). Tap opens Muskometer’s menu bar popover when possible
 
 ## [0.2.0] - 2026-12-10
 

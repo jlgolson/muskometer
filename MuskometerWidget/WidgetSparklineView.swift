@@ -4,20 +4,22 @@ import SwiftUI
 /// “Day’s swing” caption (popover owns interactive scrub separately).
 struct WidgetSparklineView: View {
     let samples: [GainSample]
+    var minHeight: CGFloat = 44
+
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    private let height: CGFloat = 56
     private let gainPositive = Color("GainPositive")
     private let gainNegative = Color("GainNegative")
 
     var body: some View {
-        if !samples.isEmpty {
+        if samples.count >= 2 {
             Canvas { context, size in
                 draw(samples: samples, size: size, in: &context)
             }
-            .frame(height: height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(minHeight: minHeight)
             .accessibilityLabel(accessibilityLabel)
         }
     }

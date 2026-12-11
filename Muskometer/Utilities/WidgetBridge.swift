@@ -25,10 +25,29 @@ struct WidgetSharedPayload: Codable, Equatable, Sendable {
             WidgetHoldingSpec(symbol: "TSLA", displayName: "Tesla", shareCount: 1_123_324_786),
             WidgetHoldingSpec(symbol: "SPCX", displayName: "SpaceX", shareCount: 5_116_475_230)
         ],
-        snapshot: nil,
-        sparklineSamples: [],
-        publishedAt: .distantPast
+        snapshot: WidgetSnapshotPayload(
+            combinedPaperGain: 1_200_000_000,
+            combinedPercentChange: 1.8,
+            combinedMarketValue: 650_000_000_000,
+            lastUpdated: .now,
+            isQuotable: true,
+            lines: [
+                WidgetHoldingLine(symbol: "TSLA", displayName: "Tesla", paperGain: 800_000_000, percentChange: 2.1),
+                WidgetHoldingLine(symbol: "SPCX", displayName: "SpaceX", paperGain: 400_000_000, percentChange: 1.2)
+            ]
+        ),
+        sparklineSamples: placeholderSparklineSamples,
+        publishedAt: .now
     )
+
+    /// Compact rising-then-dip series for Widget Gallery previews.
+    private static var placeholderSparklineSamples: [GainSample] {
+        let start = Date.now.addingTimeInterval(-6 * 60 * 60)
+        let gains: [Double] = [0, 0.2, 0.5, 0.35, 0.8, 1.0, 0.7, 1.1, 1.2].map { $0 * 1_000_000_000 }
+        return gains.enumerated().map { index, gain in
+            GainSample(timestamp: start.addingTimeInterval(Double(index) * 40 * 60), combinedPaperGain: gain)
+        }
+    }
 }
 
 struct WidgetHoldingSpec: Codable, Equatable, Sendable {
@@ -117,16 +136,23 @@ enum WidgetBridge {
         #endif
     }
 
-    /// Keeps only samples whose Eastern trading-day key matches `now`.
-    /// Stops a prior session’s chart from showing beside a fresh day’s P/L when the app is closed overnight.
+    /// Keeps samples for the current Eastern trading day (or the snapshot’s day when that is today).
+    /// Drops a prior session’s chart once the calendar day rolls, without hiding a still-valid same-day series.
     static func todaysSparklineSamples(
         from samples: [GainSample],
-        now: Date = .now
+        now: Date = .now,
+        snapshot: WidgetSnapshotPayload? = nil
     ) -> [GainSample] {
         guard !samples.isEmpty else { return [] }
         let calendar = easternCalendar()
         let today = dayKey(for: now, calendar: calendar)
-        return samples.filter { dayKey(for: $0.timestamp, calendar: calendar) == today }
+        let matchingToday = samples.filter { dayKey(for: $0.timestamp, calendar: calendar) == today }
+        if !matchingToday.isEmpty { return matchingToday }
+
+        guard let snapshot else { return [] }
+        let snapDay = dayKey(for: snapshot.lastUpdated, calendar: calendar)
+        guard snapDay == today else { return [] }
+        return samples.filter { dayKey(for: $0.timestamp, calendar: calendar) == snapDay }
     }
 
     static func dayKey(for date: Date, calendar: Calendar = easternCalendar()) -> String {

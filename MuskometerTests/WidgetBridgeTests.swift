@@ -78,6 +78,8 @@ final class WidgetBridgeTests: XCTestCase {
     func testWidgetOpenURLRecognition() {
         XCTAssertTrue(AppURLs.isWidgetOpenURL(AppURLs.widgetOpen))
         XCTAssertTrue(AppURLs.isWidgetOpenURL(URL(string: "muskometer://open")!))
+        XCTAssertTrue(AppURLs.isWidgetOpenURL(URL(string: "muskometer://open/")!))
+        XCTAssertTrue(AppURLs.isWidgetOpenURL(URL(string: "muskometer://")!))
         XCTAssertFalse(AppURLs.isWidgetOpenURL(URL(string: "https://muskometer.org")!))
         XCTAssertFalse(AppURLs.isWidgetOpenURL(URL(string: "muskometer://settings")!))
     }

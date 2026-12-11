@@ -50,6 +50,12 @@ struct PopoverContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: .openMuskometerSettings)) { _ in
             showingSettings = true
         }
+        .onOpenURL { url in
+            guard AppURLs.isWidgetOpenURL(url) else { return }
+            Task { @MainActor in
+                _ = await MenuBarPopoverPresenter.openFromWidget()
+            }
+        }
     }
 
     private var mainPanel: some View {

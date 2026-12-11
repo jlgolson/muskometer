@@ -16,8 +16,12 @@ enum AppURLs {
     static func isWidgetOpenURL(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), scheme == urlScheme else { return false }
         let host = (url.host ?? "").lowercased()
-        // Accept muskometer://open and muskometer:open
-        return host == "open" || url.absoluteString.lowercased().hasPrefix("\(urlScheme):open")
+        let path = url.path.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        // Accept muskometer://open, muskometer://open/, muskometer:///open, bare muskometer://
+        if host == "open" || path == "open" { return true }
+        if host.isEmpty && path.isEmpty { return true }
+        let absolute = url.absoluteString.lowercased()
+        return absolute == "\(urlScheme)://" || absolute.hasPrefix("\(urlScheme):open")
     }
 
     /// Only open release links that point at this repo's GitHub release pages.

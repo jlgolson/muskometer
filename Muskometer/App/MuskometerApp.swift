@@ -77,11 +77,16 @@ struct MuskometerApp: App {
         Settings {
             SettingsView(settings: viewModel.settings, viewModel: viewModel)
         }
+        // Never open Settings from widget / custom-scheme activation.
+        .handlesExternalEvents(matching: [])
 
         Window("About Muskometer", id: "about") {
             AboutView()
         }
         .windowResizability(.contentSize)
+        // Widget taps use muskometer://… — without this empty match set, SwiftUI
+        // opens the About window as the default external-event scene.
+        .handlesExternalEvents(matching: [])
     }
 }
 

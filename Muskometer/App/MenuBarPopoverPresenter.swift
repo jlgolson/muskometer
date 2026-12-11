@@ -4,6 +4,14 @@ import AppKit
 /// synthesizing a click on this process’s status-item button when needed.
 @MainActor
 enum MenuBarPopoverPresenter {
+    /// Widget / custom-scheme entry point: hide About/Settings if activation revealed
+    /// them, then open the menu bar popover (or no-op if the status item is missing).
+    @discardableResult
+    static func openFromWidget() async -> Bool {
+        dismissAccessoryWindows()
+        return await openIfNeeded()
+    }
+
     @discardableResult
     static func openIfNeeded() async -> Bool {
         NSApp.activate(ignoringOtherApps: true)
@@ -33,6 +41,22 @@ enum MenuBarPopoverPresenter {
             try? await Task.sleep(for: .milliseconds(50))
         }
         return PopoverVisibility.isVisible
+    }
+
+    /// Closes non–status-item windows (About / Settings) that URL activation may open.
+    static func dismissAccessoryWindows() {
+        for window in NSApp.windows {
+            let className = NSStringFromClass(type(of: window))
+            if className.contains("NSStatusBar") || className.contains("StatusItem") {
+                continue
+            }
+            let title = window.title
+            if title.localizedCaseInsensitiveContains("About")
+                || title.localizedCaseInsensitiveContains("Settings")
+                || window.frameAutosaveName == "com_apple_SwiftUI_Settings_window" {
+                window.close()
+            }
+        }
     }
 
     static func statusItemButton() -> NSStatusBarButton? {

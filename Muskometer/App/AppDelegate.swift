@@ -30,11 +30,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        for url in urls where AppURLs.isWidgetOpenURL(url) {
-            Task { @MainActor in
-                _ = await MenuBarPopoverPresenter.openIfNeeded()
-            }
+        guard urls.contains(where: AppURLs.isWidgetOpenURL) else { return }
+        Task { @MainActor in
+            _ = await MenuBarPopoverPresenter.openFromWidget()
         }
+    }
+
+    /// Accessory apps can still receive reopen; never surface About/Settings for that.
+    func applicationShouldHandleReopen(
+        _ sender: NSApplication,
+        hasVisibleWindows flag: Bool
+    ) -> Bool {
+        Task { @MainActor in
+            _ = await MenuBarPopoverPresenter.openFromWidget()
+        }
+        return false
     }
 
     func applicationWillTerminate(_ notification: Notification) {

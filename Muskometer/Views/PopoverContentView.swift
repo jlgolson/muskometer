@@ -6,6 +6,8 @@ struct PopoverContentView: View {
     @State private var showingSettings = false
     @State private var didCopyShare = false
     @State private var copyFeedbackTask: Task<Void, Never>?
+    /// Sparkline scrub selection; nil means show the live end-of-series Today values.
+    @State private var scrubbedSample: GainSample? = nil
     /// Override for previews/tests; production reserves room around the screen's visible frame.
     var availableHeight: CGFloat? = nil
 
@@ -46,6 +48,7 @@ struct PopoverContentView: View {
             copyFeedbackTask?.cancel()
             copyFeedbackTask = nil
             didCopyShare = false
+            scrubbedSample = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .openMuskometerSettings)) { _ in
             showingSettings = true
@@ -265,6 +268,16 @@ struct PopoverContentView: View {
 
     private func combinedCard(_ snapshot: GainsSnapshot) -> some View {
         let todayTitle = GainSummaryFormatter.todaySectionTitle(holdingCount: snapshot.holdings.count)
+        let displayGain = scrubbedSample?.combinedPaperGain ?? snapshot.combinedPaperGain
+        let displayPercent = scrubbedSample.map { snapshot.percentChange(forGain: $0.combinedPaperGain) }
+            ?? snapshot.combinedPercentChange
+        // Scrub updates must be instant — numericText + 0.25s smooth blurs a fast drag.
+        // Keep a short settle animation only when returning to the live end-of-series value.
+        let isScrubbing = scrubbedSample != nil
+        let valueAnimation: Animation? = isScrubbing ? nil : .smooth(duration: 0.12)
+        let statusLabel = scrubbedSample.map {
+            MarketStatusFormatter.asOfCloseLabel(closeDate: $0.timestamp)
+        } ?? (viewModel.marketStatusLabel ?? "Market closed")
         let gainA11y = snapshot.holdings.count > 1
             ? "Combined paper gain or loss today"
             : "Paper gain or loss today"
@@ -278,33 +291,36 @@ struct PopoverContentView: View {
                     .foregroundStyle(.secondary)
 
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(CurrencyFormatter.formatCurrency(snapshot.combinedPaperGain))
+                    Text(CurrencyFormatter.formatCurrency(displayGain))
                         .font(.system(size: 28, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(combinedColor(snapshot))
-                        .contentTransition(.numericText())
-                        .animation(.smooth(duration: 0.25), value: snapshot.combinedPaperGain)
+                        .foregroundStyle(combinedColor(for: displayGain))
+                        .contentTransition(isScrubbing ? .identity : .numericText())
+                        .animation(valueAnimation, value: displayGain)
                         .accessibilityLabel(gainA11y)
-                        .accessibilityValue(CurrencyFormatter.formatCurrency(snapshot.combinedPaperGain))
+                        .accessibilityValue(CurrencyFormatter.formatCurrency(displayGain))
 
                     Spacer(minLength: 0)
-                    Text(CurrencyFormatter.formatPercent(snapshot.combinedPercentChange))
+                    Text(CurrencyFormatter.formatPercent(displayPercent))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(combinedColor(snapshot))
-                        .contentTransition(.numericText())
-                        .animation(.smooth(duration: 0.25), value: snapshot.combinedPercentChange)
+                        .foregroundStyle(combinedColor(for: displayGain))
+                        .contentTransition(isScrubbing ? .identity : .numericText())
+                        .animation(valueAnimation, value: displayPercent)
                         .accessibilityLabel(percentA11y)
-                        .accessibilityValue(CurrencyFormatter.formatPercent(snapshot.combinedPercentChange))
+                        .accessibilityValue(CurrencyFormatter.formatPercent(displayPercent))
                 }
 
                 HStack(spacing: 6) {
                     Circle()
                         .fill(snapshot.isQuotable ? Color("GainPositive") : .secondary)
                         .frame(width: 6, height: 6)
-                    Text(viewModel.marketStatusLabel ?? "Market closed")
+                    Text(statusLabel)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .animation(valueAnimation, value: statusLabel)
+                        .accessibilityLabel(isScrubbing ? "As of scrubbed sample time" : "Market status")
+                        .accessibilityValue(statusLabel)
                 }
 
                 if let detail = viewModel.marketStatusDetail {
@@ -315,7 +331,17 @@ struct PopoverContentView: View {
             }
 
             if !viewModel.intradaySamples.isEmpty {
-                GainSparklineView(samples: viewModel.intradaySamples)
+                GainSparklineView(
+                    samples: viewModel.intradaySamples,
+                    scrubEnabled: true,
+                    scrubbedSample: $scrubbedSample
+                )
+                .onChange(of: viewModel.intradaySamples) { _, _ in
+                    scrubbedSample = nil
+                }
+                .onChange(of: viewModel.settings.selectedPersonID) { _, _ in
+                    scrubbedSample = nil
+                }
             }
 
             HStack(spacing: 8) {
@@ -437,11 +463,11 @@ struct PopoverContentView: View {
             || viewModel.dailyRecordsSnapshot.worstRecord != nil
     }
 
-    private func combinedColor(_ snapshot: GainsSnapshot) -> Color {
-        if snapshot.combinedPaperGain > 0 {
+    private func combinedColor(for gain: Double) -> Color {
+        if gain > 0 {
             return Color("GainPositive")
         }
-        if snapshot.combinedPaperGain < 0 {
+        if gain < 0 {
             return Color("GainNegative")
         }
         return .primary

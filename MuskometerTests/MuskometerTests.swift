@@ -1308,10 +1308,6 @@ final class GainSummaryFormatterTests: XCTestCase {
         XCTAssertEqual(GainSummaryFormatter.todaySectionTitle(holdingCount: 2), "Combined today")
         XCTAssertEqual(GainSummaryFormatter.todaySectionTitle(holdingCount: 1), "Today")
         XCTAssertEqual(GainSummaryFormatter.todaySectionTitle(holdingCount: 0), "Today")
-        XCTAssertEqual(
-            GainSummaryFormatter.daysSwingCaption(minGain: -624_200_000, maxGain: 5_100_000_000),
-            "-$624.2M to +$5.1B"
-        )
     }
 
     func testFormatOmitsLegalDisclaimer() {

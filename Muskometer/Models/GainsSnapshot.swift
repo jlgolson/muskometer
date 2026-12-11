@@ -42,8 +42,14 @@ struct GainsSnapshot: Equatable, Sendable {
     }
 
     var combinedPercentChange: Double {
+        percentChange(forGain: combinedPaperGain)
+    }
+
+    /// Percent change versus prior-close portfolio value for an arbitrary paper gain
+    /// (used when scrubbing the intraday sparkline).
+    func percentChange(forGain gain: Double) -> Double {
         guard priorCloseValue > 0 else { return 0 }
-        return (combinedPaperGain / priorCloseValue) * 100
+        return (gain / priorCloseValue) * 100
     }
 
     var isPositive: Bool {

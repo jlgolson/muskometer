@@ -17,7 +17,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 - **Ownership overrides** — share counts are stored per person + ticker so Page and Brin no longer share a single GOOGL override; issuer outstanding stays shared by ticker
 - **Sparkline hydration** — on launch (and person switch), today’s sparkline is filled from Yahoo 5m day-chart history; Elon stacks TSLA+SPCX paper gains, others use one ticker
 - **Person Menu chevron** — tagline Menu relies on the system trailing chevron only (no duplicate indicator)
-- **Stable menu bar width** — status-item title reserves a fixed width per display mode so gain-string length changes (e.g. `+$5.1B` → `-$624.2M`) no longer slide the MenuBarExtra popover
+- **Stable popover anchor** — while the MenuBarExtra popover is open, the status-item title is frozen (content-sized, no invisible padding) so person switch / quote updates cannot resize the menulet and slide the window; the label refreshes when the popover closes
 
 ## [0.1.9] - 2026-12-02
 

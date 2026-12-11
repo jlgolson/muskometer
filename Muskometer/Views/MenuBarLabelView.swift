@@ -23,31 +23,23 @@ struct MenuBarLabelView: View {
                     .accessibilityHidden(true)
             }
 
-            // Fixed-width title slot: MenuBarExtra anchors the popover to the status
-            // item, so a gain string that grows/shrinks (e.g. +$5.1B → -$624.2M) would
-            // otherwise slide the open window horizontally.
-            ZStack(alignment: .trailing) {
-                Text(Self.widthAnchor(for: settings.menuBarDisplayMode))
-                    .hidden()
-                    .accessibilityHidden(true)
-
-                if viewModel.isLoading, viewModel.snapshot == nil {
-                    ProgressView()
-                        .controlSize(.small)
-                } else {
-                    Text(displayText)
-                        .foregroundStyle(labelColor)
-                        .contentTransition(.numericText())
-                        .animation(
-                            viewModel.snapshot != nil ? .smooth(duration: 0.25) : nil,
-                            value: displayText
-                        )
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                }
+            if showsLoadingIndicator {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 12, height: 12)
+            } else {
+                Text(displayText)
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(labelColor)
+                    .contentTransition(.numericText())
+                    .animation(
+                        viewModel.frozenMenuBarLabel == nil && viewModel.snapshot != nil
+                            ? .smooth(duration: 0.25)
+                            : nil,
+                        value: displayText
+                    )
             }
-            .font(.system(size: 12, weight: .semibold, design: .rounded))
-            .monospacedDigit()
         }
         .opacity(labelOpacity)
         .help(viewModel.menuBarTooltip)
@@ -61,34 +53,28 @@ struct MenuBarLabelView: View {
         .onAppear { viewModel.start() }
     }
 
-    /// Invisible string that reserves status-item width for the active display mode.
-    static func widthAnchor(for mode: MenuBarDisplayMode) -> String {
-        switch mode {
-        case .combinedDollars:
-            // Covers compact M/B forms and grouped sub-million values like -$999,999.
-            return "-$000,000"
-        case .combinedPercent:
-            return "+00.00%"
-        case .splitDollars, .splitPercent:
-            // Matches `GainsViewModel.formatSplitMenuBarTitle` maxLength.
-            return String(repeating: "0", count: 28)
-        case .totalWorth:
-            return "$000.00T"
-        }
-    }
-
     private var labelOpacity: Double {
         if viewModel.hasStaleData { return 0.7 }
         if viewModel.shouldDimMenuBarLabel { return 0.65 }
         return 1
     }
 
+    /// Content-sized: while the popover is open the VM freezes title/loading so the
+    /// menulet width (and MenuBarExtra anchor) does not live-relayout.
     private var displayText: String {
-        viewModel.menuBarTitle
+        viewModel.frozenMenuBarLabel?.title ?? viewModel.menuBarTitle
+    }
+
+    private var showsLoadingIndicator: Bool {
+        if let frozen = viewModel.frozenMenuBarLabel {
+            return frozen.showsLoadingIndicator
+        }
+        return viewModel.isLoading && viewModel.snapshot == nil
     }
 
     private var labelColor: Color {
-        switch viewModel.gainColor {
+        let gainColor = viewModel.frozenMenuBarLabel?.gainColor ?? viewModel.gainColor
+        switch gainColor {
         case .positive:
             return Color("GainPositive")
         case .negative:

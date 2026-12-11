@@ -26,6 +26,10 @@ final class GainsViewModel {
     private(set) var enabledNotificationThresholdIDs: Set<String>
     /// Shown when the user enables a gain threshold but notification auth is denied.
     private(set) var notificationAuthorizationMessage: String?
+    /// Snapshot of the menu bar label while the MenuBarExtra popover is open.
+    /// Keeps the status-item content-sized but prevents live width changes (person
+    /// switch / quote refresh) from sliding the anchored popover.
+    private(set) var frozenMenuBarLabel: FrozenMenuBarLabel?
 
     let settings: AppSettings
     let updateCoordinator: UpdateCoordinator
@@ -522,6 +526,27 @@ final class GainsViewModel {
         return .neutral
     }
 
+    /// Capture the current status-item presentation for the duration of an open popover.
+    func freezeMenuBarLabelForOpenPopover() {
+        guard frozenMenuBarLabel == nil else { return }
+        frozenMenuBarLabel = FrozenMenuBarLabel(
+            title: menuBarTitle,
+            gainColor: gainColor,
+            showsLoadingIndicator: isLoading && snapshot == nil
+        )
+    }
+
+    /// Resume live status-item sizing after the popover closes.
+    func unfreezeMenuBarLabelAfterPopoverClose() {
+        frozenMenuBarLabel = nil
+    }
+
+    struct FrozenMenuBarLabel: Equatable {
+        let title: String
+        let gainColor: GainColor
+        let showsLoadingIndicator: Bool
+    }
+
     var marketCloseStatusLabel: String? {
         guard let snapshot, snapshot.tradingSession == .closed else { return nil }
         if hasStaleData || marketHours.isQuotable(at: snapshot.lastUpdated) {
@@ -848,7 +873,7 @@ final class GainsViewModel {
         return wasQuotable ? .sleepThenRefresh : .refreshImmediately
     }
 
-    enum GainColor {
+    enum GainColor: Equatable {
         case positive
         case negative
         case neutral

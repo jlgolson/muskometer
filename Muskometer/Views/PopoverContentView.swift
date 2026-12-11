@@ -37,10 +37,12 @@ struct PopoverContentView: View {
         )
         .onAppear {
             PopoverVisibility.isVisible = true
+            viewModel.freezeMenuBarLabelForOpenPopover()
             showingSettings = false
         }
         .onDisappear {
             PopoverVisibility.isVisible = false
+            viewModel.unfreezeMenuBarLabelAfterPopoverClose()
             copyFeedbackTask?.cancel()
             copyFeedbackTask = nil
             didCopyShare = false

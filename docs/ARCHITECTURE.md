@@ -8,7 +8,7 @@ Muskometer is a native macOS **menu bar utility** built with SwiftUI (`MenuBarEx
 |-------|------|
 | **Views** | `MenuBarLabelView`, `PopoverContentView`, `SettingsView`, `MergerParityCardView` — render snapshot, forward user actions |
 | **ViewModel** | `GainsViewModel` — refresh loop, Form 4 + issuer-outstanding sync, formatted menu bar title, parity presentation |
-| **Models** | `StockQuote`, `GainsSnapshot`, `PortfolioHolding`, `MenuBarDisplayMode` |
+| **Models** | `StockQuote`, `GainsSnapshot`, `PortfolioHolding`, `MenuBarDisplayMode`, `TrackedPersonProfile` |
 | **Services** | Yahoo quotes, SEC Form 4 sync, issuer companyfacts outstanding, US market hours |
 | **Utilities** | `AppSettings` (UserDefaults), formatters, `SPCXHoldings` / `IssuerSharesOutstanding` defaults, `MergerMarketCapParity` |
 
@@ -28,8 +28,9 @@ Muskometer is a native macOS **menu bar utility** built with SwiftUI (`MenuBarEx
 | `Utilities/MergerMarketCapParity.swift` | Pure implied-TSLA calculator for market-cap parity card |
 | `Utilities/IssuerSharesOutstanding.swift` | Bundled cover/companyfacts defaults for outstanding |
 | `Utilities/SPCXHoldings.swift` | Default SPCX/TSLA ownership share counts, anchors, + legacy migration |
-| `Utilities/AppSettings.swift` | Ownership, outstanding, refresh interval, parity card toggle, launch at login |
-| `Views/MergerParityCardView.swift` | Main-popover “If Tesla had SpaceX's market cap” card |
+| `Models/TrackedPersonProfile.swift` | Person registry (tickers, ownership seeds, SEC CIKs) |
+| `Utilities/AppSettings.swift` | Selected person, ownership, outstanding, refresh interval, parity card toggle, launch at login |
+| `Views/MergerParityCardView.swift` | Elon-only main-popover “If Tesla had SpaceX's market cap” card |
 
 ## Paper gain math
 
@@ -51,7 +52,7 @@ Issuer **shares outstanding** (company totals) are separate from Form 4 ownershi
 implied TSLA $/share = (SPCX Class A price × SPCX A+B outstanding) / TSLA outstanding
 ```
 
-Presentation is gated by the Settings toggle `showMergerParityCard` (default on). See [HOLDINGS.md](HOLDINGS.md).
+Presentation is gated by Elon selection **and** the Settings toggle `showMergerParityCard` (default on). See [HOLDINGS.md](HOLDINGS.md).
 
 ## Data flow
 

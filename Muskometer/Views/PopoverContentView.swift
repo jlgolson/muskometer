@@ -154,8 +154,9 @@ struct PopoverContentView: View {
                 )
             }
 
-            // Market-cap parity belongs after TSLA/SPCX rows (pre-bfda1d2 order).
-            if viewModel.settings.showMergerParityCard,
+            // Market-cap parity belongs after TSLA/SPCX rows (Elon-only).
+            if viewModel.settings.selectedProfile.supportsMergerMarketCapParity,
+               viewModel.settings.showMergerParityCard,
                let presentation = viewModel.mergerParityPresentation {
                 MergerParityCardView(
                     presentation: presentation,

@@ -93,16 +93,29 @@ final class AppSettings {
 
     var selectedPersonID: String {
         didSet {
+            if !TrackedPersonProfile.registry.contains(where: { $0.id == selectedPersonID }) {
+                selectedPersonID = TrackedPersonProfile.musk.id
+                return
+            }
             defaults.set(selectedPersonID, forKey: Keys.selectedPersonID)
         }
     }
 
     private(set) var shareCountsBySymbol: [String: Int64] = [:]
-    /// Issuer shares outstanding (company totals), independent of Musk Form 4 ownership.
+    /// Issuer shares outstanding (company totals), independent of Form 4 ownership.
     private(set) var sharesOutstandingBySymbol: [String: Int64] = [:]
 
     var selectedProfile: TrackedPersonProfile {
         TrackedPersonProfile.profile(for: selectedPersonID)
+    }
+
+    /// Persists a registry person id. Unknown ids fall back to Elon.
+    func selectPerson(id: String) {
+        let resolved = TrackedPersonProfile.registry.contains(where: { $0.id == id })
+            ? id
+            : TrackedPersonProfile.musk.id
+        guard resolved != selectedPersonID else { return }
+        selectedPersonID = resolved
     }
 
     func shareCount(for symbol: String) -> Int64 {

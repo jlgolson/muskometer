@@ -168,6 +168,21 @@ struct SettingsView: View {
     private var generalTab: some View {
         VStack(alignment: .leading, spacing: 14) {
             groupedCard {
+                Picker("Person", selection: personSelection) {
+                    ForEach(TrackedPersonProfile.registry) { profile in
+                        Text(profile.displayName).tag(profile.id)
+                    }
+                }
+                .pickerStyle(.menu)
+                .accessibilityLabel("Person")
+                .accessibilityHint("Choose whose holdings appear in the menu bar and popover.")
+
+                Text("Holdings, quotes, alerts, and daily records follow the selected person.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            groupedCard {
                 Toggle("Launch at login", isOn: $settings.launchAtLogin)
 
                 Text("Start Muskometer automatically when you sign in to this Mac.")
@@ -196,12 +211,14 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            groupedCard {
-                Toggle("Show market-cap parity card", isOn: $settings.showMergerParityCard)
+            if settings.selectedProfile.supportsMergerMarketCapParity {
+                groupedCard {
+                    Toggle("Show market-cap parity card", isOn: $settings.showMergerParityCard)
 
-                Text("When on, the popover shows implied TSLA $/share if Tesla’s market cap matched SpaceX’s.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Text("When on, the popover shows implied TSLA $/share if Tesla’s market cap matched SpaceX’s.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             updatesSection
@@ -324,7 +341,7 @@ struct SettingsView: View {
 
     private var holdingsTab: some View {
         groupedCard {
-            Text("Form 4 beneficial ownership he controls/reports (direct + trusts); SPCX also counts vested options. Performance RSUs excluded until milestones.")
+            Text(holdingsPolicyCaption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -332,8 +349,12 @@ struct SettingsView: View {
                 Text("Last SEC sync: \(lastSync.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } else {
+            } else if settings.selectedProfile.supportsSECForm4Reconstruction {
                 Text("Not yet synced from SEC.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Using bundled ownership defaults for \(settings.selectedProfile.displayName).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -344,7 +365,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if let viewModel {
+            if let viewModel, settings.selectedProfile.supportsSECForm4Reconstruction {
                 Button {
                     Task {
                         await viewModel.syncHoldingsFromSEC()
@@ -370,13 +391,21 @@ struct SettingsView: View {
                 }
             }
 
-            Text("Form 4 ownership syncs daily; issuer outstanding is best-effort on the same cadence (companyfacts — SPCX often stays on the cover/Cursor default). Prices refresh separately.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if settings.selectedProfile.supportsSECForm4Reconstruction {
+                Text("Ownership syncs about once a day from SEC filings. Prices refresh separately.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Share counts start from documented defaults and can be overridden below. Prices refresh separately.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
-            Text("Outstanding: TSLA \(settings.outstandingProvenanceCaption(for: "TSLA")) · SPCX \(settings.outstandingProvenanceCaption(for: "SPCX"))")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            if settings.selectedProfile.supportsMergerMarketCapParity {
+                Text("Outstanding: TSLA \(settings.outstandingProvenanceCaption(for: "TSLA")) · SPCX \(settings.outstandingProvenanceCaption(for: "SPCX"))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
 
             ForEach(settings.selectedProfile.holdingSpecs) { spec in
                 VStack(alignment: .leading, spacing: 4) {
@@ -397,6 +426,28 @@ struct SettingsView: View {
             resetSection
                 .padding(.top, 4)
         }
+    }
+
+    private var holdingsPolicyCaption: String {
+        if settings.selectedProfile.supportsMergerMarketCapParity {
+            return "Beneficial ownership \(settings.selectedProfile.possessiveName) filings report (direct + trusts); SpaceX also counts vested options. Performance awards excluded until milestones."
+        }
+        return "Beneficial ownership \(settings.selectedProfile.possessiveName) filings report, including trusts and other indirect holdings when disclosed."
+    }
+
+    private var personSelection: Binding<String> {
+        Binding(
+            get: { settings.selectedPersonID },
+            set: { newValue in
+                if let viewModel {
+                    viewModel.selectPerson(id: newValue)
+                } else {
+                    settings.selectPerson(id: newValue)
+                }
+                syncTextFieldsFromSettings()
+                shareErrors = [:]
+            }
+        )
     }
 
     private func notificationToggle(_ threshold: GainNotificationThreshold, viewModel: GainsViewModel) -> some View {
@@ -588,17 +639,6 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
         case .sharing: return "Sharing"
         case .alerts: return "Alerts"
         case .menuBar: return "Menu Bar"
-        case .holdings: return "Holdings"
-        }
-    }
-
-    /// Short labels for the segmented control so five tabs fit without truncating to "…".
-    var segmentTitle: String {
-        switch self {
-        case .general: return "General"
-        case .sharing: return "Sharing"
-        case .alerts: return "Alerts"
-        case .menuBar: return "Menu"
         case .holdings: return "Holdings"
         }
     }

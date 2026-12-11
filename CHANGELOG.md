@@ -6,6 +6,15 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 ## [Unreleased]
 
+### Added
+
+- **Person picker** — Settings → General chooses among nine people (Elon default); holdings, quotes, alerts, and records follow the selection and persist across launches
+- **Ownership seeds** for Zuckerberg (META), Bezos (AMZN), Page/Brin (GOOGL), Dell (DELL), Ballmer (MSFT), Ellison (ORCL), and Huang (NVDA), documented in `docs/HOLDINGS.md`
+
+### Changed
+
+- **Elon-only chrome** — Tesla↔SpaceX market-cap parity card and SEC Form 4 reconstruction stay on Elon; other people use seeded defaults without dead SpaceX UI
+
 ## [0.1.9] - 2026-12-02
 
 More complete Tesla ownership and fresher company share totals.

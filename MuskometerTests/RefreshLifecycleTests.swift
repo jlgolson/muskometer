@@ -142,6 +142,48 @@ final class GainsViewModelMergerParityPresentationTests: XCTestCase {
         )
         XCTAssertEqual(presentation, expected)
     }
+
+    func testSelectPersonHidesParityAndUsesNewSymbols() async throws {
+        let settings = makeSettings()
+        let stock = FilteringMockStockService(quotes: [
+            StockQuote(symbol: "TSLA", displayName: "Tesla", currentPrice: 100, previousClose: 90, currency: "USD"),
+            StockQuote(symbol: "SPCX", displayName: "SpaceX", currentPrice: 50, previousClose: 40, currency: "USD"),
+            StockQuote(symbol: "AMZN", displayName: "Amazon", currentPrice: 200, previousClose: 190, currency: "USD"),
+        ])
+        let viewModel = GainsViewModel(
+            settings: settings,
+            stockService: stock,
+            outstandingSyncServiceFactory: { MockIssuerOutstandingSyncService(result: [:]) }
+        )
+
+        await viewModel.refresh(force: true)
+        XCTAssertNotNil(viewModel.mergerParityPresentation)
+        XCTAssertEqual(Set(viewModel.snapshot?.holdings.map(\.symbol) ?? []), Set(["TSLA", "SPCX"]))
+
+        viewModel.selectPerson(id: TrackedPersonProfile.bezos.id)
+        XCTAssertNil(viewModel.snapshot)
+        XCTAssertNil(viewModel.mergerParityPresentation)
+        XCTAssertEqual(settings.selectedPersonID, TrackedPersonProfile.bezos.id)
+
+        await viewModel.refresh(force: true)
+        XCTAssertEqual(Set(viewModel.snapshot?.holdings.map(\.symbol) ?? []), Set(["AMZN"]))
+        XCTAssertNil(viewModel.mergerParityPresentation)
+        XCTAssertEqual(viewModel.snapshot?.holdings.first?.shareCount, 883_639_198)
+    }
+}
+
+@MainActor
+final class FilteringMockStockService: StockPriceServiceProtocol {
+    let quotes: [StockQuote]
+
+    init(quotes: [StockQuote]) {
+        self.quotes = quotes
+    }
+
+    func fetchQuotes(for symbols: [String]) async throws -> [StockQuote] {
+        let wanted = Set(symbols)
+        return quotes.filter { wanted.contains($0.symbol) }
+    }
 }
 
 @MainActor

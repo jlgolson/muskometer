@@ -367,6 +367,8 @@ final class GainsViewModel {
 
     @discardableResult
     private func beginHoldingsSync(force: Bool) -> Task<Void, Never>? {
+        // Verified Form 4 reconstruction is Elon/TSLA+SPCX today; other people use seeded defaults.
+        guard settings.selectedProfile.supportsSECForm4Reconstruction else { return nil }
         guard !isSyncingHoldings, force || settings.needsHoldingsSync,
               holdingsTasks.count < Self.maximumPhysicalRequests else { return nil }
         let token = UUID(), epoch = lifecycle
@@ -445,9 +447,10 @@ final class GainsViewModel {
         return "Ownership updated: " + parts.joined(separator: " · ")
     }
 
-    /// Market-cap parity presentation for the TSLA/SPCX merger card.
+    /// Market-cap parity presentation for the TSLA/SPCX merger card (Elon-only).
     /// Uses live snapshot quotes + settings outstanding (bundled defaults when never synced).
     var mergerParityPresentation: MergerParityPresentation? {
+        guard settings.selectedProfile.supportsMergerMarketCapParity else { return nil }
         guard let snapshot else { return nil }
         guard let tsla = snapshot.holdings.first(where: { $0.symbol == "TSLA" }),
               let spcx = snapshot.holdings.first(where: { $0.symbol == "SPCX" }) else {
@@ -459,6 +462,19 @@ final class GainsViewModel {
             tslaOutstanding: settings.sharesOutstanding(for: "TSLA"),
             spcxOutstanding: settings.sharesOutstanding(for: "SPCX")
         )
+    }
+
+    /// Switches the tracked person, reloads person-scoped UI state, and refreshes quotes.
+    func selectPerson(id: String) {
+        let previous = settings.selectedPersonID
+        settings.selectPerson(id: id)
+        guard settings.selectedPersonID != previous else { return }
+        snapshot = nil
+        hasStaleData = false
+        errorMessage = nil
+        holdingsSyncMessage = nil
+        holdingsOwnershipChangeMessage = nil
+        reloadPersistedDisplayState()
     }
 
     /// Outstanding provenance line for the parity card (“TSLA … · SPCX …”).
@@ -558,7 +574,7 @@ final class GainsViewModel {
     func copyShareToPasteboard() -> Bool {
         guard let snapshot else { return false }
 
-        let parity = settings.showMergerParityCard ? mergerParityPresentation : nil
+        let parity = shareParityPresentation
         return ShareImageExporter.copyToPasteboard(
             snapshot: snapshot,
             profile: settings.selectedProfile,
@@ -572,7 +588,7 @@ final class GainsViewModel {
     @discardableResult
     func presentSystemShare() -> Bool {
         guard let snapshot else { return false }
-        let parity = settings.showMergerParityCard ? mergerParityPresentation : nil
+        let parity = shareParityPresentation
         let items = ShareImageExporter.shareItems(
             snapshot: snapshot,
             profile: settings.selectedProfile,
@@ -581,6 +597,12 @@ final class GainsViewModel {
             parity: parity
         )
         return ShareSheetPresenter.present(items: items)
+    }
+
+    private var shareParityPresentation: MergerParityPresentation? {
+        guard settings.selectedProfile.supportsMergerMarketCapParity,
+              settings.showMergerParityCard else { return nil }
+        return mergerParityPresentation
     }
 
     func clearActiveMilestone() {

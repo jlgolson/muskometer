@@ -155,13 +155,84 @@ final class AppSettingsHoldingsSyncTests: XCTestCase {
 
     func testUnknownPersonIDFallsBackToMusk() {
         let settings = makeSettings()
-        settings.selectedPersonID = "zuckerberg"
+        settings.selectedPersonID = "not-a-real-person"
 
-        XCTAssertEqual(settings.selectedPersonID, "zuckerberg")
+        XCTAssertEqual(settings.selectedPersonID, TrackedPersonProfile.musk.id)
         XCTAssertEqual(settings.selectedProfile.id, TrackedPersonProfile.musk.id)
         XCTAssertEqual(settings.selectedProfile.expectedSymbols, Set(["TSLA", "SPCX"]))
     }
 
+    func testSelectPersonPersistsAcrossRelaunch() {
+        let suiteName = "MuskometerTests-person-persist-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+
+        let settings = AppSettings(defaults: defaults)
+        settings.selectPerson(id: TrackedPersonProfile.bezos.id)
+        XCTAssertEqual(settings.selectedPersonID, TrackedPersonProfile.bezos.id)
+        XCTAssertEqual(settings.selectedProfile.expectedSymbols, Set(["AMZN"]))
+
+        let reloaded = AppSettings(defaults: defaults)
+        XCTAssertEqual(reloaded.selectedPersonID, TrackedPersonProfile.bezos.id)
+        XCTAssertEqual(reloaded.shareCount(for: "AMZN"), 883_639_198)
+    }
+
+    func testSelectPersonSwitchesHoldingsWithoutMuskTickers() {
+        let settings = makeSettings()
+        XCTAssertEqual(Set(settings.holdings.map(\.symbol)), Set(["TSLA", "SPCX"]))
+
+        settings.selectPerson(id: TrackedPersonProfile.huang.id)
+
+        XCTAssertEqual(settings.selectedPersonID, TrackedPersonProfile.huang.id)
+        XCTAssertEqual(Set(settings.holdings.map(\.symbol)), Set(["NVDA"]))
+        XCTAssertEqual(settings.shareCount(for: "NVDA"), 811_175_412)
+        XCTAssertFalse(settings.selectedProfile.supportsMergerMarketCapParity)
+        XCTAssertFalse(settings.selectedProfile.supportsSECForm4Reconstruction)
+    }
+
+}
+
+final class TrackedPersonOwnershipSeedTests: XCTestCase {
+    func testRegistryListsAllNinePeopleWithElonFirst() {
+        XCTAssertEqual(TrackedPersonProfile.registry.count, 9)
+        XCTAssertEqual(TrackedPersonProfile.registry.first?.id, TrackedPersonProfile.musk.id)
+        XCTAssertEqual(
+            Set(TrackedPersonProfile.registry.map(\.id)),
+            Set(["musk", "zuckerberg", "bezos", "page", "brin", "dell", "ballmer", "ellison", "huang"])
+        )
+    }
+
+    func testOwnershipSeedsMatchDocumentedDefaults() {
+        let expected: [(TrackedPersonProfile, String, Int64)] = [
+            (.musk, "TSLA", 1_123_324_786),
+            (.musk, "SPCX", 5_116_475_230),
+            (.zuckerberg, "META", 341_117_213),
+            (.bezos, "AMZN", 883_639_198),
+            (.page, "GOOGL", 389_051_160),
+            (.brin, "GOOGL", 358_246_027),
+            (.dell, "DELL", 265_674_689),
+            (.ballmer, "MSFT", 319_000_000),
+            (.ellison, "ORCL", 1_158_375_174),
+            (.huang, "NVDA", 811_175_412)
+        ]
+
+        for (profile, symbol, shares) in expected {
+            let spec = profile.holdingSpecs.first { $0.symbol == symbol }
+            XCTAssertEqual(spec?.defaultShareCount, shares, "\(profile.id) \(symbol)")
+        }
+    }
+
+    func testOnlyMuskSupportsParityAndForm4Reconstruction() {
+        for profile in TrackedPersonProfile.registry {
+            if profile.id == TrackedPersonProfile.musk.id {
+                XCTAssertTrue(profile.supportsMergerMarketCapParity)
+                XCTAssertTrue(profile.supportsSECForm4Reconstruction)
+            } else {
+                XCTAssertFalse(profile.supportsMergerMarketCapParity, profile.id)
+                XCTAssertFalse(profile.supportsSECForm4Reconstruction, profile.id)
+            }
+        }
+    }
 }
 
 final class CompanyFactsOutstandingResolverTests: XCTestCase {

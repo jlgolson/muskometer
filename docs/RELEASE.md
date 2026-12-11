@@ -4,7 +4,7 @@ Guide for maintainers shipping builds to [GitHub Releases](https://github.com/jl
 
 ## Primary path: signed + notarized DMG (+ Sparkle)
 
-**This is what we ship on GitHub Releases.** Use `scripts/release.sh` on a Mac with Developer ID + notary credentials (this maintainer machine reuses the `APDesk` notarytool profile). Publish `docs/appcast.xml` so Sparkle can find updates.
+**This is what we ship on GitHub Releases.** Use `scripts/release.sh` on a Mac with Developer ID + notary credentials (Keychain profile `muskometer-notary`). Publish `docs/appcast.xml` so Sparkle can find updates.
 
 The pipeline:
 
@@ -22,7 +22,7 @@ Checks Team ID resolution (env, `Config/Release.xcconfig`, or auto-detect from D
 ```bash
 ./scripts/release.sh --preflight
 # Auto-detects Team ID from the Developer ID cert and a working notarytool
-# profile (e.g. APDesk). Or set NOTARY_PROFILE / APPLE_TEAM_ID explicitly.
+# profile (e.g. muskometer-notary). Or set NOTARY_PROFILE / APPLE_TEAM_ID explicitly.
 ```
 
 Exit `0` means signing is ready. Missing notary creds still exits `0` with a warning (package will sign but Gatekeeper may warn until you notarize). Missing Team ID or Developer ID cert exits non-zero.

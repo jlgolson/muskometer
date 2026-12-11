@@ -21,7 +21,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHANGELOG="${ROOT}/CHANGELOG.md"
 
 cat <<EOF
-Muskometer is a macOS menu bar app that tracks Elon Musk’s daily paper gains on TSLA and SPCX.
+Muskometer is a macOS menu bar app for daily paper gains. Elon Musk (TSLA + SPCX) is the default; click the popover tagline to switch to Zuckerberg, Bezos, Page, Brin, Dell, Ballmer, Ellison, or Huang.
 
 ## Install
 

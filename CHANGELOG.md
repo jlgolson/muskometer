@@ -14,6 +14,7 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 ### Changed
 
 - **Elon-only chrome** — Tesla↔SpaceX market-cap parity card and SEC Form 4 reconstruction stay on Elon; other people use seeded defaults without dead SpaceX UI
+- **Ownership overrides** — share counts are stored per person + ticker so Page and Brin no longer share a single GOOGL override; issuer outstanding stays shared by ticker
 
 ## [0.1.9] - 2026-12-02
 

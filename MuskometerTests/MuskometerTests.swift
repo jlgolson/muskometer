@@ -630,12 +630,12 @@ final class IssuerSharesOutstandingTests: XCTestCase {
             String(customTSLAOutstanding)
         )
         XCTAssertEqual(
-            defaults.string(forKey: "shareCount_TSLA"),
+            defaults.string(forKey: "shareCount_musk_TSLA"),
             String(ownershipTSLA)
         )
         XCTAssertNotEqual(
             IssuerSharesOutstanding.userDefaultsKey(for: "TSLA"),
-            "shareCount_TSLA"
+            "shareCount_musk_TSLA"
         )
 
         let reloaded = AppSettings(defaults: defaults)

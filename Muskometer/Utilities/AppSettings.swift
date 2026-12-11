@@ -24,8 +24,18 @@ final class AppSettings {
         static let notifyDayCloseSummary = "notifyDayCloseSummary"
     }
 
-    private static func shareCountKey(for symbol: String) -> String {
+    /// Legacy unscoped ownership key (pre multi-person). Migrated onto Elon only.
+    private static func legacyShareCountKey(for symbol: String) -> String {
         "shareCount_\(symbol)"
+    }
+
+    /// Ownership overrides are person-scoped so shared tickers (e.g. GOOGL for Page vs Brin) stay isolated.
+    private static func shareCountKey(personID: String, symbol: String) -> String {
+        "shareCount_\(personID)_\(symbol)"
+    }
+
+    private static func shareCountMemoryKey(personID: String, symbol: String) -> String {
+        "\(personID)|\(symbol)"
     }
 
     private static func lastHoldingsSyncKey(for personID: String) -> String {
@@ -101,8 +111,9 @@ final class AppSettings {
         }
     }
 
-    private(set) var shareCountsBySymbol: [String: Int64] = [:]
-    /// Issuer shares outstanding (company totals), independent of Form 4 ownership.
+    /// Person-scoped ownership overrides. Memory keys are `"personID|SYMBOL"`.
+    private(set) var shareCountsByPersonAndSymbol: [String: Int64] = [:]
+    /// Issuer shares outstanding (company totals), independent of Form 4 ownership — shared by symbol.
     private(set) var sharesOutstandingBySymbol: [String: Int64] = [:]
 
     var selectedProfile: TrackedPersonProfile {
@@ -119,15 +130,17 @@ final class AppSettings {
     }
 
     func shareCount(for symbol: String) -> Int64 {
-        if let stored = shareCountsBySymbol[symbol] {
+        let key = Self.shareCountMemoryKey(personID: selectedPersonID, symbol: symbol)
+        if let stored = shareCountsByPersonAndSymbol[key] {
             return stored
         }
         return selectedProfile.holdingSpecs.first { $0.symbol == symbol }?.defaultShareCount ?? 0
     }
 
     func setShareCount(_ count: Int64, for symbol: String) {
-        shareCountsBySymbol[symbol] = count
-        defaults.set(String(count), forKey: Self.shareCountKey(for: symbol))
+        let memoryKey = Self.shareCountMemoryKey(personID: selectedPersonID, symbol: symbol)
+        shareCountsByPersonAndSymbol[memoryKey] = count
+        defaults.set(String(count), forKey: Self.shareCountKey(personID: selectedPersonID, symbol: symbol))
     }
 
     /// Issuer outstanding for market-cap parity. Prefers stored positive values, then bundled defaults.
@@ -304,7 +317,7 @@ final class AppSettings {
 
         Self.migrateLegacyShareCounts(defaults: defaults)
         Self.migrateLegacyHoldingsSyncMetadata(defaults: defaults)
-        self.shareCountsBySymbol = Self.loadShareCounts(defaults: defaults)
+        self.shareCountsByPersonAndSymbol = Self.loadShareCounts(defaults: defaults)
         self.sharesOutstandingBySymbol = Self.loadSharesOutstanding(defaults: defaults)
 
         self.launchAtLogin = defaults.bool(forKey: Keys.launchAtLogin)
@@ -398,21 +411,49 @@ final class AppSettings {
     }
 
     private static func migrateLegacyShareCounts(defaults: UserDefaults) {
-        if defaults.string(forKey: shareCountKey(for: "TSLA")) == nil,
+        let muskID = TrackedPersonProfile.musk.id
+
+        // Very old keys → unscoped shareCount_SYMBOL (Elon era).
+        if defaults.string(forKey: legacyShareCountKey(for: "TSLA")) == nil,
+           defaults.string(forKey: shareCountKey(personID: muskID, symbol: "TSLA")) == nil,
            let storedTSLA = defaults.string(forKey: Keys.tslaShares),
            let value = Int64(storedTSLA) {
-            defaults.set(String(value), forKey: shareCountKey(for: "TSLA"))
+            defaults.set(String(value), forKey: legacyShareCountKey(for: "TSLA"))
         }
 
-        if defaults.string(forKey: shareCountKey(for: "SPCX")) == nil,
+        if defaults.string(forKey: legacyShareCountKey(for: "SPCX")) == nil,
+           defaults.string(forKey: shareCountKey(personID: muskID, symbol: "SPCX")) == nil,
            let storedSPCX = defaults.string(forKey: Keys.spcxShares),
            let value = Int64(storedSPCX) {
             let migrated = SPCXHoldings.migrateStoredShareCount(value)
-            defaults.set(String(migrated), forKey: shareCountKey(for: "SPCX"))
+            defaults.set(String(migrated), forKey: legacyShareCountKey(for: "SPCX"))
         }
 
         defaults.removeObject(forKey: Keys.tslaShares)
         defaults.removeObject(forKey: Keys.spcxShares)
+
+        // Unscoped shareCount_SYMBOL → Elon-scoped keys only (never Page/Brin GOOGL).
+        for spec in TrackedPersonProfile.musk.holdingSpecs {
+            let scoped = shareCountKey(personID: muskID, symbol: spec.symbol)
+            let legacy = legacyShareCountKey(for: spec.symbol)
+            guard defaults.string(forKey: scoped) == nil,
+                  let stored = defaults.string(forKey: legacy),
+                  let value = Int64(stored) else {
+                defaults.removeObject(forKey: legacy)
+                continue
+            }
+            let migrated: Int64
+            switch spec.symbol {
+            case "SPCX":
+                migrated = SPCXHoldings.migrateStoredShareCount(value)
+            case "TSLA":
+                migrated = TSLAHoldings.migrateStoredShareCount(value)
+            default:
+                migrated = value
+            }
+            defaults.set(String(migrated), forKey: scoped)
+            defaults.removeObject(forKey: legacy)
+        }
     }
 
     private static func loadShareCounts(defaults: UserDefaults) -> [String: Int64] {
@@ -420,27 +461,22 @@ final class AppSettings {
 
         for profile in TrackedPersonProfile.registry {
             for spec in profile.holdingSpecs {
-                let key = shareCountKey(for: spec.symbol)
-                if let stored = defaults.string(forKey: key), let value = Int64(stored) {
-                    if spec.symbol == "SPCX" {
-                        // Re-migrate legacy fingerprints already under shareCount_SPCX
-                        // (migrateLegacyShareCounts only runs when the new key is missing).
-                        let migrated = SPCXHoldings.migrateStoredShareCount(value)
-                        if migrated != value {
-                            defaults.set(String(migrated), forKey: key)
-                        }
-                        counts[spec.symbol] = migrated
-                    } else if spec.symbol == "TSLA" {
-                        // Prior 13G / direct-only fingerprints → Form 4 direct + trust.
-                        let migrated = TSLAHoldings.migrateStoredShareCount(value)
-                        if migrated != value {
-                            defaults.set(String(migrated), forKey: key)
-                        }
-                        counts[spec.symbol] = migrated
-                    } else {
-                        counts[spec.symbol] = value
-                    }
+                let key = shareCountKey(personID: profile.id, symbol: spec.symbol)
+                guard let stored = defaults.string(forKey: key), let value = Int64(stored) else {
+                    continue
                 }
+                let migrated: Int64
+                if profile.id == TrackedPersonProfile.musk.id, spec.symbol == "SPCX" {
+                    migrated = SPCXHoldings.migrateStoredShareCount(value)
+                } else if profile.id == TrackedPersonProfile.musk.id, spec.symbol == "TSLA" {
+                    migrated = TSLAHoldings.migrateStoredShareCount(value)
+                } else {
+                    migrated = value
+                }
+                if migrated != value {
+                    defaults.set(String(migrated), forKey: key)
+                }
+                counts[shareCountMemoryKey(personID: profile.id, symbol: spec.symbol)] = migrated
             }
         }
 

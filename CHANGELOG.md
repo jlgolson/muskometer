@@ -6,16 +6,18 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-11
+
+Desktop widgets and a scrubbable today’s chart.
+
 ### Added
 
-- **Desktop widgets** — small, medium, and large WidgetKit widgets for today’s paper P/L. Use Edit Widget to pick a person per widget instance (Elon and the other tracked people); the menu bar selection stays independent. Small stays glanceable with a dominant P/L; medium and large include a non-interactive day’s sparkline at menulet density (Yahoo 5m/1d hydrate, not a sparse downsample). Tap opens Muskometer’s menu bar popover when possible
-- **App Group catalog file** — menu bar publishes `widget-catalog.json` into `group.org.muskometer.app` (plus suite mirror). Debug widgets need App Groups on **explicit** Mac App IDs / profiles — see `docs/DEVELOPING.md` and `scripts/check-app-group-profile.sh`
-- **Editable Desktop widgets** — each instance uses `AppIntentConfiguration` (Edit Widget → Person). Widget kind is `MuskometerTodayWidget.person` so macOS drops older non-configurable instances
-- **Compact widget chrome** — gallery name **Today’s gains**; on-widget header is full person name + P/L only (no Muskometer brand / tagline stack)
+- **Desktop widgets** — small, medium, and large widgets for today’s paper P/L. Use Edit Widget to pick a person per widget; the menu bar selection stays independent. Small stays glanceable; medium and large include today’s sparkline. Tap opens the menu bar popover when possible
 
 ### Changed
 
-- **Sparkline scrub** — remove the static “Day’s swing −$X to +$Y” caption under the popover chart. Hovering or dragging across the sparkline updates the Today gain/loss and percent to that point; leaving the chart restores the latest end-of-series value. Widget sparklines stay non-interactive and caption-free.
+- **Sparkline scrub** — hover or drag across the popover sparkline to update Today’s gain/loss, percent, and As-of time for that point; leave the chart to restore the latest values. The static Day’s swing caption is gone. Widget sparklines stay non-interactive
+- Version **0.2.1** (build **32**)
 
 ## [0.2.0] - 2026-12-10
 

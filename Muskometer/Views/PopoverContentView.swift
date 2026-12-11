@@ -275,6 +275,9 @@ struct PopoverContentView: View {
         // Keep a short settle animation only when returning to the live end-of-series value.
         let isScrubbing = scrubbedSample != nil
         let valueAnimation: Animation? = isScrubbing ? nil : .smooth(duration: 0.12)
+        let statusLabel = scrubbedSample.map {
+            MarketStatusFormatter.asOfCloseLabel(closeDate: $0.timestamp)
+        } ?? (viewModel.marketStatusLabel ?? "Market closed")
         let gainA11y = snapshot.holdings.count > 1
             ? "Combined paper gain or loss today"
             : "Paper gain or loss today"
@@ -312,9 +315,12 @@ struct PopoverContentView: View {
                     Circle()
                         .fill(snapshot.isQuotable ? Color("GainPositive") : .secondary)
                         .frame(width: 6, height: 6)
-                    Text(viewModel.marketStatusLabel ?? "Market closed")
+                    Text(statusLabel)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .animation(valueAnimation, value: statusLabel)
+                        .accessibilityLabel(isScrubbing ? "As of scrubbed sample time" : "Market status")
+                        .accessibilityValue(statusLabel)
                 }
 
                 if let detail = viewModel.marketStatusDetail {

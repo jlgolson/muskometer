@@ -18,7 +18,7 @@ See [HOLDINGS.md](HOLDINGS.md) for how holdings, outstanding, and quotes combine
 
 ## Holdings data
 
-Ownership share counts come from **public SEC Form 4 filings** attributed to Elon Musk. You can override ownership counts in Settings; defaults follow the latest SEC sync. Issuer outstanding for the parity card is synced best-effort on the same cadence and is independent of Form 4.
+**Elon** ownership defaults come from **public SEC Form 4 filings**; other people use documented public ownership seeds (see [HOLDINGS.md](HOLDINGS.md)). You can override share counts in Settings. Issuer outstanding for the Elon-only parity card is synced best-effort on the same cadence and is independent of Form 4.
 
 ## No affiliation
 

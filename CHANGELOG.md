@@ -6,6 +6,23 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+### Added
+
+- Open **About** to see how each person’s holdings are calculated and follow links to the SEC filings. You can browse all nine people without changing the menu bar.
+- The app and widgets now use a shared holdings file checked against SEC filings each weekday. Save a manual count to pause updates for that person.
+
+### Changed
+
+- Larry Page and Sergey Brin now include both GOOG and GOOGL at their separate prices. Page’s Class C balance and Steve Ballmer’s Microsoft stake are estimates.
+- Tesla and SpaceX exclude unearned performance awards. Vested SpaceX and Oracle options count only for the amount above their exercise prices.
+- Estimates exclude independent charities, disclaimed holdings and charitable remainder trust principal. Charts and records based on the old calculations may reset.
+
+### Fixed
+
+- Improved quote refreshes, widget caching and keyboard navigation. Copying from other apps with ⇧⌘C is now opt-in.
+
 ## [0.2.1] - 2026-12-11
 
 Desktop widgets and a scrubbable today’s chart.

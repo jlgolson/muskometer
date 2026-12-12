@@ -159,7 +159,7 @@ Commit the version bump before tagging.
 
 ## CI tag workflow (still unsigned)
 
-Pushing a `v*` tag runs [`.github/workflows/release.yml`](../.github/workflows/release.yml) with `package-dmg.sh` (unsigned). **Canonical user-facing assets** are the notarized files from local `release.sh` — upload/replace the GitHub Release DMG/zip after CI if needed, then refresh SHA-256 notes in the release body.
+Publishing the signed release with its tag lets CI detect the existing release and preserve its assets and checksums. Pushing a standalone `v*` tag runs [`.github/workflows/release.yml`](../.github/workflows/release.yml) with `package-dmg.sh` (unsigned). **Canonical user-facing assets** are the notarized files from local `release.sh` — upload/replace the GitHub Release DMG/zip after CI if needed, then refresh SHA-256 notes in the release body.
 
 To automate notarized CI later, store Apple secrets in the repo and switch the workflow to `release.sh`.
 

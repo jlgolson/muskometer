@@ -34,7 +34,23 @@ jobs:
             > /tmp/release-notes.md
           cat /tmp/release-notes.md
 
+      # A locally signed release may create its tag on publication. Never
+      # replace its notarized downloads or checksums with the CI fallback.
+      - name: Check for a release already published by the maintainer
+        id: existing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tags=$(gh release list --limit 100 --json tagName --jq '.[].tagName')
+          if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$tags"; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Upload to GitHub Release
+        if: steps.existing.outputs.found == 'false'
         uses: softprops/action-gh-release@v2
         with:
           files: |

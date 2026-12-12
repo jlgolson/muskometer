@@ -19,6 +19,7 @@ final class AppSettings {
         static let lastHoldingsSync = "lastHoldingsSyncDate"
         static let holdingsSyncSource = "holdingsSyncSource"
         static let launchAtLogin = "launchAtLogin"
+        static let globalCopyShortcut = "globalCopyShortcut"
         static let shareFormat = "shareFormat"
         static let notifyOfAvailableUpdates = "notifyOfAvailableUpdates"
         static let notifyDayCloseSummary = "notifyDayCloseSummary"
@@ -112,6 +113,28 @@ final class AppSettings {
     }
 
     /// Person-scoped ownership overrides. Memory keys are `"personID|SYMBOL"`.
+    private var manualPeople: Set<String> = [] {
+        didSet { defaults.set(manualPeople.sorted(), forKey: "manualHoldingsPeople") }
+    }
+
+    var hasManualHoldings: Bool { usesManualHoldings(for: selectedPersonID) }
+    func usesManualHoldings(for id: String) -> Bool { manualPeople.contains(id) }
+
+    func holdingsCheckedAt(for id: String) -> Int64? {
+        (defaults.object(forKey: "holdingsCheckedAt_\(id)") as? NSNumber)?.int64Value
+    }
+
+    func saveManualHoldings(_ edits: [String: Int64]) {
+        guard !edits.isEmpty else { return }
+        for (symbol, count) in edits { setShareCount(count, for: symbol) }
+        manualPeople.insert(selectedPersonID)
+        holdingsSyncSource = nil
+        lastHoldingsSyncDate = nil
+        lastHoldingsSyncAttemptAt = nil
+    }
+
+    private var optionCounts: [String: Int64] = [:]
+
     private(set) var shareCountsByPersonAndSymbol: [String: Int64] = [:]
     /// Issuer shares outstanding (company totals), independent of Form 4 ownership — shared by symbol.
     private(set) var sharesOutstandingBySymbol: [String: Int64] = [:]
@@ -152,14 +175,26 @@ final class AppSettings {
                 id: spec.id,
                 symbol: spec.symbol,
                 displayName: spec.displayName,
-                shareCount: shareCount(for: spec.symbol, personID: personID)
+                shareCount: shareCount(for: spec.symbol, personID: personID),
+                optionCount: optionCount(for: spec.symbol, personID: personID)
             )
         }
     }
 
-    func setShareCount(_ count: Int64, for symbol: String) {
+    func optionCount(for symbol: String, personID: String) -> Int64 {
+        let key = Self.shareCountMemoryKey(personID: personID, symbol: symbol)
+        return optionCounts[key] ?? 0
+    }
+
+    // A manually edited symbol represents outright shares. Unedited legs keep
+    // their existing option breakdown, even if the whole person pauses sync.
+    func setShareCount(_ count: Int64, for symbol: String, options: Int64 = 0) {
         let memoryKey = Self.shareCountMemoryKey(personID: selectedPersonID, symbol: symbol)
         shareCountsByPersonAndSymbol[memoryKey] = count
+        if TrackedHoldingSpec.exercisePrice(for: symbol) > 0 {
+            optionCounts[memoryKey] = options
+            defaults.set(options, forKey: "optionShares_\(memoryKey)")
+        }
         defaults.set(String(count), forKey: Self.shareCountKey(personID: selectedPersonID, symbol: symbol))
     }
 
@@ -170,6 +205,19 @@ final class AppSettings {
             return stored
         }
         return IssuerSharesOutstanding.defaultOutstanding(for: normalized) ?? 0
+    }
+
+    /// A delayed companyfacts response must not roll the parity calculation
+    /// back behind its bundled cover date or a previously accepted filing.
+    func applyOutstandingFact(_ fact: IssuerOutstandingFact, for symbol: String) {
+        guard fact.shares > 0, OwnershipNumber.date(fact.periodEnd) != nil,
+              OwnershipNumber.date(fact.filed) != nil, fact.periodEnd <= fact.filed,
+              fact.periodEnd >= (IssuerSharesOutstanding.defaultAsOfLabel(for: symbol) ?? "") else { return }
+        if case let .companyfacts(period?, filed) = outstandingProvenance(for: symbol) {
+            guard fact.periodEnd > period || (fact.periodEnd == period && fact.filed >= (filed ?? "")) else { return }
+        }
+        setSharesOutstanding(fact.shares, for: symbol,
+                             provenance: .companyfacts(periodEnd: fact.periodEnd, filed: fact.filed))
     }
 
     /// Persists issuer outstanding when `count > 0`. Keys are independent of ownership `shareCount_*`.
@@ -255,6 +303,10 @@ final class AppSettings {
     /// Cleared on a successful apply that matches the system service.
     private(set) var launchAtLoginError: String?
 
+    var globalCopyShortcut: Bool {
+        didSet { defaults.set(globalCopyShortcut, forKey: Keys.globalCopyShortcut) }
+    }
+
     var shareFormat: ShareFormat {
         didSet {
             defaults.set(shareFormat.rawValue, forKey: Keys.shareFormat)
@@ -274,20 +326,12 @@ final class AppSettings {
         }
     }
 
-    var holdings: [PortfolioHolding] {
-        selectedProfile.holdingSpecs.map { spec in
-            PortfolioHolding(
-                id: spec.id,
-                symbol: spec.symbol,
-                displayName: spec.displayName,
-                shareCount: shareCount(for: spec.symbol)
-            )
-        }
-    }
+    var holdings: [PortfolioHolding] { holdings(for: selectedPersonID) }
 
     /// True when auto-sync should run. Backs off for `holdingsSyncInterval` after any attempt
     /// (complete, partial, or failure). Falls back to last successful complete for upgrades.
     var needsHoldingsSync: Bool {
+        guard !hasManualHoldings else { return false }
         let reference = lastHoldingsSyncAttemptAt ?? lastHoldingsSyncDate
         guard let reference else { return true }
         return Date.now.timeIntervalSince(reference) >= Self.holdingsSyncInterval
@@ -303,6 +347,7 @@ final class AppSettings {
         launchAtLoginManager: any LaunchAtLoginManaging = LaunchAtLoginManager.shared
     ) {
         self.defaults = defaults
+        self.globalCopyShortcut = defaults.bool(forKey: Keys.globalCopyShortcut)
         self.launchAtLoginManager = launchAtLoginManager
 
         let storedInterval = defaults.double(forKey: Keys.refreshInterval)
@@ -337,7 +382,9 @@ final class AppSettings {
 
         Self.migrateLegacyShareCounts(defaults: defaults)
         Self.migrateLegacyHoldingsSyncMetadata(defaults: defaults)
+        self.manualPeople = Self.migrateHoldingsBasis(defaults: defaults)
         self.shareCountsByPersonAndSymbol = Self.loadShareCounts(defaults: defaults)
+        self.optionCounts = Self.loadOptionCounts(defaults: defaults)
         self.sharesOutstandingBySymbol = Self.loadSharesOutstanding(defaults: defaults)
 
         self.launchAtLogin = defaults.bool(forKey: Keys.launchAtLogin)
@@ -476,6 +523,79 @@ final class AppSettings {
         }
     }
 
+    /// Pre-feed versions didn't record override intent. Preserve unrecognized
+    /// user counts, migrate known defaults only once, and retire gross charts.
+    private static func migrateHoldingsBasis(defaults: UserDefaults) -> Set<String> {
+        let key = "manualHoldingsPeople"
+        let priorManual = defaults.stringArray(forKey: key)
+        var manual = Set(priorManual ?? [])
+        guard defaults.integer(forKey: "ownershipBasis") < HoldingsFeed.currentVersion else { return manual }
+        // Existing menu totals, chart points and records used a different
+        // portfolio or marked options at the full stock price.
+        let repriced = ["musk", "ellison", "page", "brin"]
+        for id in repriced {
+            resetOwnershipHistory(for: id, defaults: defaults)
+            defaults.removeObject(forKey: lastHoldingsSyncAttemptKey(for: id))
+            defaults.removeObject(forKey: lastHoldingsSyncKey(for: id))
+            defaults.removeObject(forKey: holdingsSyncSourceKey(for: id))
+        }
+        for person in TrackedPersonProfile.registry where !manual.contains(person.id) {
+            if let old = person.priorInclusiveShares, let spec = person.holdingSpecs.first {
+                let saved = shareCountKey(personID: person.id, symbol: spec.symbol)
+                if let value = defaults.string(forKey: saved).flatMap(Int64.init),
+                   value != old, value != spec.defaultShareCount {
+                    // Before override flags existed, an unfamiliar value was user-entered.
+                    if priorManual == nil { manual.insert(person.id) }
+                    continue
+                }
+                defaults.removeObject(forKey: saved)
+                defaults.removeObject(forKey: holdingsSyncSourceKey(for: person.id))
+                defaults.removeObject(forKey: lastHoldingsSyncKey(for: person.id))
+                defaults.removeObject(forKey: lastHoldingsSyncAttemptKey(for: person.id))
+                defaults.removeObject(forKey: "holdingsCheckedAt_\(person.id)")
+                if !repriced.contains(person.id) { resetOwnershipHistory(for: person.id, defaults: defaults) }
+                continue
+            }
+            guard priorManual == nil else { continue }
+            for spec in person.holdingSpecs {
+                let countKey = shareCountKey(personID: person.id, symbol: spec.symbol)
+                guard let stored = defaults.string(forKey: countKey), let value = Int64(stored),
+                      value >= 0, value != spec.defaultShareCount else { continue }
+                let migrated = spec.symbol == "TSLA" ? TSLAHoldings.migrateStoredShareCount(value)
+                    : spec.symbol == "SPCX" ? SPCXHoldings.migrateStoredShareCount(value) : value
+                if value != migrated {
+                    defaults.set(String(migrated), forKey: countKey)
+                } else {
+                    manual.insert(person.id)
+                }
+            }
+        }
+        defaults.set(manual.sorted(), forKey: key)
+        defaults.set(HoldingsFeed.currentVersion, forKey: "ownershipBasis")
+        return manual
+    }
+
+    private static func resetOwnershipHistory(for id: String, defaults: UserDefaults) {
+        IntradayGainSampleStore.resetPersistedState(for: id, defaults: defaults)
+        DailyRecordTracker.resetPersistedState(for: id, defaults: defaults)
+        NetWorthMilestoneTracker.resetPersistedState(for: id, defaults: defaults)
+    }
+
+    private static func loadOptionCounts(defaults: UserDefaults) -> [String: Int64] {
+        var result: [String: Int64] = [:]
+        for profile in TrackedPersonProfile.registry {
+            for spec in profile.holdingSpecs where spec.defaultOptionCount > 0 {
+                let key = shareCountMemoryKey(personID: profile.id, symbol: spec.symbol)
+                let countKey = shareCountKey(personID: profile.id, symbol: spec.symbol)
+                let total = defaults.string(forKey: countKey).flatMap(Int64.init) ?? spec.defaultShareCount
+                let saved = (defaults.object(forKey: "optionShares_\(key)") as? NSNumber)?.int64Value
+                let options = saved ?? (total == spec.defaultShareCount ? spec.defaultOptionCount : 0)
+                if options >= 0 && options <= min(total, spec.defaultOptionCount) { result[key] = options }
+            }
+        }
+        return result
+    }
+
     private static func loadShareCounts(defaults: UserDefaults) -> [String: Int64] {
         var counts: [String: Int64] = [:]
 
@@ -485,18 +605,10 @@ final class AppSettings {
                 guard let stored = defaults.string(forKey: key), let value = Int64(stored) else {
                     continue
                 }
-                let migrated: Int64
-                if profile.id == TrackedPersonProfile.musk.id, spec.symbol == "SPCX" {
-                    migrated = SPCXHoldings.migrateStoredShareCount(value)
-                } else if profile.id == TrackedPersonProfile.musk.id, spec.symbol == "TSLA" {
-                    migrated = TSLAHoldings.migrateStoredShareCount(value)
-                } else {
-                    migrated = value
-                }
-                if migrated != value {
-                    defaults.set(String(migrated), forKey: key)
-                }
-                counts[shareCountMemoryKey(personID: profile.id, symbol: spec.symbol)] = migrated
+                // Scoped balances may legitimately equal an old bundled default
+                // after a sale or manual override. Migrate only legacy keys.
+                guard value >= 0 else { continue }
+                counts[shareCountMemoryKey(personID: profile.id, symbol: spec.symbol)] = value
             }
         }
 
@@ -609,12 +721,17 @@ final class AppSettings {
         showMenuBarIcon = true
         showMergerParityCard = true
         shareFormat = .image
+        globalCopyShortcut = false
         notifyOfAvailableUpdates = false
+        // Clear notification history left by pre-Sparkle versions.
+        defaults.removeObject(forKey: "lastNotifiedAvailableVersion")
+        defaults.removeObject(forKey: "lastNotifiedAvailableVersionAt")
         notifyDayCloseSummary = false
-        selectedPersonID = TrackedPersonProfile.musk.id
 
+        manualPeople.remove(selectedPersonID)
+        defaults.removeObject(forKey: "holdingsCheckedAt_\(selectedPersonID)")
         for spec in selectedProfile.holdingSpecs {
-            setShareCount(spec.defaultShareCount, for: spec.symbol)
+            setShareCount(spec.defaultShareCount, for: spec.symbol, options: spec.defaultOptionCount)
             if let defaultOutstanding = IssuerSharesOutstanding.defaultOutstanding(for: spec.symbol) {
                 setSharesOutstanding(defaultOutstanding, for: spec.symbol, provenance: .bundledDefault)
             }
@@ -676,16 +793,23 @@ final class AppSettings {
         // Partial results keep prior counts and leave lastHoldingsSyncDate unset.
         recordHoldingsSyncAttempt(at: result.syncedAt)
 
-        guard isComplete else {
+        guard result.optionShares.allSatisfy({ symbol, count in
+            guard let spec = selectedProfile.holdingSpecs.first(where: { $0.symbol == symbol }),
+                  let total = result.sharesBySymbol[symbol] else { return false }
+            return count >= 0 && count <= min(total, spec.defaultOptionCount)
+        }) else { return false }
+        guard isComplete, (result.checkedAt ?? .max) >= (holdingsCheckedAt(for: selectedPersonID) ?? 0) else {
             return false
         }
 
         for (symbol, shares) in result.sharesBySymbol where shares >= 0 {
             if expectedSymbols.contains(symbol) {
-                setShareCount(shares, for: symbol)
+                setShareCount(shares, for: symbol, options: result.optionShares[symbol] ?? 0)
             }
         }
 
+        manualPeople.remove(selectedPersonID)
+        defaults.set(result.checkedAt, forKey: "holdingsCheckedAt_\(selectedPersonID)")
         lastHoldingsSyncDate = result.syncedAt
         holdingsSyncSource = result.sourceDescription
 

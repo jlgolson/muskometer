@@ -168,7 +168,7 @@ final class GainsViewModelMergerParityPresentationTests: XCTestCase {
         await viewModel.refresh(force: true)
         XCTAssertEqual(Set(viewModel.snapshot?.holdings.map(\.symbol) ?? []), Set(["AMZN"]))
         XCTAssertNil(viewModel.mergerParityPresentation)
-        XCTAssertEqual(viewModel.snapshot?.holdings.first?.shareCount, 883_639_198)
+        XCTAssertEqual(viewModel.snapshot?.holdings.first?.shareCount, 878_551_932)
     }
 
     func testSelectPersonRestoresElonSparklineSamples() async throws {
@@ -327,7 +327,7 @@ final class GainsViewModelIssuerOutstandingSyncTests: XCTestCase {
         XCTAssertEqual(settings.sharesOutstanding(for: "TSLA"), 3_000_000_000)
         XCTAssertEqual(settings.sharesOutstanding(for: "SPCX"), 12_000_000_000)
         // Ownership counts unchanged by outstanding sync
-        XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
+        XCTAssertEqual(settings.shareCount(for: "TSLA"), 699_580_882)
         XCTAssertEqual(settings.shareCount(for: "SPCX"), 5_116_475_230)
     }
 
@@ -355,7 +355,7 @@ final class GainsViewModelIssuerOutstandingSyncTests: XCTestCase {
 
         XCTAssertEqual(holdingsMock.callCount, 1)
         XCTAssertEqual(outstandingMock.callCount, 1)
-        XCTAssertTrue(viewModel.holdingsSyncMessage?.contains("Holdings updated from SEC") == true)
+        XCTAssertTrue(viewModel.holdingsSyncMessage?.contains("Holdings synced") == true)
         XCTAssertEqual(settings.shareCount(for: "TSLA"), 111)
         XCTAssertEqual(settings.shareCount(for: "SPCX"), 222)
         XCTAssertEqual(settings.sharesOutstanding(for: "TSLA"), IssuerSharesOutstanding.defaultTSLA)
@@ -521,6 +521,8 @@ final class GainsViewModelCopyShareTests: XCTestCase {
     }
 
     func testCopyShareReturnsTrueAndWritesPasteboard() async {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
         let settings = makeSettings()
         let quotes = [
             StockQuote(
@@ -549,20 +551,20 @@ final class GainsViewModelCopyShareTests: XCTestCase {
             return XCTFail("Expected snapshot after refresh")
         }
 
-        XCTAssertTrue(viewModel.copyShareToPasteboard())
+        XCTAssertTrue(viewModel.copyShareToPasteboard(pasteboard))
         XCTAssertEqual(
-            NSPasteboard.general.string(forType: .string),
+            pasteboard.string(forType: .string),
             GainSummaryFormatter.format(snapshot, parity: viewModel.mergerParityPresentation)
         )
 
         settings.showMergerParityCard = false
-        XCTAssertTrue(viewModel.copyShareToPasteboard())
+        XCTAssertTrue(viewModel.copyShareToPasteboard(pasteboard))
         XCTAssertEqual(
-            NSPasteboard.general.string(forType: .string),
+            pasteboard.string(forType: .string),
             GainSummaryFormatter.format(snapshot)
         )
         XCTAssertFalse(
-            (NSPasteboard.general.string(forType: .string) ?? "")
+            (pasteboard.string(forType: .string) ?? "")
                 .contains("If Tesla had SpaceX's market cap")
         )
     }
@@ -703,7 +705,7 @@ final class GainsViewModelResetTests: XCTestCase {
     private func makeSettings(suiteName: String = "MuskometerTests-reset-\(UUID().uuidString)") -> (AppSettings, UserDefaults) {
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
-        return (AppSettings(defaults: defaults), defaults)
+        return (AppSettings(defaults: defaults, launchAtLoginManager: MockLaunchAtLoginManager()), defaults)
     }
 
     private func quotes(producingCombinedGain gain: Double) -> [StockQuote] {
@@ -753,9 +755,10 @@ final class GainsViewModelResetTests: XCTestCase {
         XCTAssertFalse(viewModel.intradaySamples.isEmpty)
 
         settings.resetToDefaults()
-        viewModel.reloadPersistedDisplayState()
+        viewModel.resetSelectedPersonDisplay()
 
         XCTAssertTrue(viewModel.intradaySamples.isEmpty)
+        XCTAssertNil(viewModel.snapshot)
     }
 }
 
@@ -940,6 +943,23 @@ import Observation
 
 // Gated boundaries intentionally ignore cancellation so late completions are exercised.
 private actor LifecycleQuotes: StockPriceServiceProtocol {
+    private var gateHistory = false
+    private var historyWaits: [CheckedContinuation<Void, Never>] = []
+    private(set) var historyCalls = 0
+
+    func suspendHistory() { gateHistory = true }
+    func resumeHistory() {
+        gateHistory = false
+        historyWaits.forEach { $0.resume() }
+        historyWaits.removeAll()
+    }
+
+    func fetchIntradaySeries(for symbols: [String]) async throws -> [String: IntradayPriceSeries] {
+        historyCalls += 1
+        if gateHistory { await withCheckedContinuation { historyWaits.append($0) } }
+        return [:]
+    }
+
     var calls = 0
     var price = 101.0
     var previous = 100.0
@@ -1037,7 +1057,7 @@ final class GainsViewModelLifecycleRegressionTests: XCTestCase {
     }
     private func fixture(at now: Date? = nil, notify: Bool = false, due: Bool = false, thresholds: Set<String> = [], outstanding: any IssuerOutstandingSyncServiceProtocol = MockIssuerOutstandingSyncService(result: [:])) -> Fixture {
         let defaults = UserDefaults(suiteName: "Task5-\(UUID().uuidString)")!
-        let settings = AppSettings(defaults: defaults)
+        let settings = AppSettings(defaults: defaults, launchAtLoginManager: MockLaunchAtLoginManager())
         settings.setShareCount(1, for: "TSLA"); settings.setShareCount(0, for: "SPCX")
         settings.notifyDayCloseSummary = notify
         if !due { settings.recordHoldingsSyncAttempt() }
@@ -1074,6 +1094,26 @@ final class GainsViewModelLifecycleRegressionTests: XCTestCase {
         XCTAssertEqual(calls, 2, "Initial quote plus exactly one changed-holdings refresh")
         f.vm.stop()
         await f.sleeper.wake(1, cancelled: true)
+    }
+
+    func testEarlierSECSyncCannotOverwriteManualEdit() async {
+        let f = fixture(due: true)
+        let first = Task { await f.vm.syncHoldingsFromSEC() }
+        await settle { await f.holdings.calls == 1 }
+        f.settings.setShareCount(7, for: "TSLA")
+        f.vm.holdingsDidChange()
+        await f.holdings.release(1, count: 99)
+        await first.value
+        XCTAssertEqual(f.settings.shareCount(for: "TSLA"), 7)
+        XCTAssertNil(f.settings.lastHoldingsSyncDate)
+        XCTAssertFalse(f.settings.needsHoldingsSync)
+        XCTAssertTrue(f.vm.holdingsSyncMessage?.contains("Kept your edits") == true)
+        let second = Task { await f.vm.syncHoldingsFromSEC() }
+        await settle { await f.holdings.calls == 2 }
+        await f.holdings.release(2, count: 8)
+        await second.value
+        XCTAssertEqual(f.settings.shareCount(for: "TSLA"), 8)
+        XCTAssertNotNil(f.settings.lastHoldingsSyncDate)
     }
 
     func testUnchangedSECSyncDoesNotAddQuoteRefresh() async {
@@ -1140,6 +1180,21 @@ final class GainsViewModelLifecycleRegressionTests: XCTestCase {
         XCTAssertEqual(f.vm.snapshot?.tradingSession, .closed)
         XCTAssertEqual(f.vm.snapshot?.lastUpdated, observed)
         XCTAssertTrue(f.vm.hasStaleData)
+    }
+
+    func testResetWhileOfflineCannotResurrectPriorHoldings() async {
+        let f = fixture()
+        await f.vm.refresh()
+        XCTAssertEqual(f.vm.snapshot?.holdings.first?.shareCount, 1)
+        f.settings.resetToDefaults()
+        f.vm.resetSelectedPersonDisplay()
+        XCTAssertNil(f.vm.snapshot)
+        await f.stock.configure(fail: true)
+        await f.vm.refresh()
+        XCTAssertNotNil(f.vm.errorMessage)
+        XCTAssertNil(f.vm.snapshot)
+        XCTAssertFalse(f.vm.hasStaleData)
+        XCTAssertEqual(f.vm.menuBarTitle, "—")
     }
 
     func testCountChangeDuringFetchUsesCurrentHoldings() async {
@@ -1211,13 +1266,22 @@ final class GainsViewModelLifecycleRegressionTests: XCTestCase {
     func testLoopBoundsCloseRetryAndRefreshesImmediatelyNextOpen() async {
         let f = fixture(at: date(30, 15, 59))
         f.vm.start()
+        await settle { f.vm.snapshot?.lastUpdated == f.clock.now }
+        XCTAssertEqual(f.vm.snapshot?.tradingSession, .regular)
         await settle { await f.sleeper.intervals.count == 1 }
         f.clock.now = date(30, 16)
         await f.stock.configure(fail: true)
         await f.sleeper.wake(1)
         await settle { await f.sleeper.intervals.count == 2 }
+        // The timer and quote workers are independent. Exercise the failure
+        // before the retry deadline here. The late-failure test covers the reverse.
+        await settle { f.vm.errorMessage != nil && !f.vm.isLoading }
+        XCTAssertTrue(f.vm.hasStaleData)
+        f.clock.now = f.clock.now.addingTimeInterval(30)
         await f.sleeper.wake(2)
         await settle { await f.sleeper.intervals.count == 3 }
+        await settle { await f.stock.calls >= 3 }
+        await settle { !f.vm.isLoading }
         let closeCalls = await f.stock.calls, sleeps = await f.sleeper.intervals
         XCTAssertEqual(closeCalls, 3, "Initial, close, and one bounded retry")
         XCTAssertTrue((sleeps.last ?? 0) > 3600, "No overnight quote polling")
@@ -1228,6 +1292,7 @@ final class GainsViewModelLifecycleRegressionTests: XCTestCase {
         await settle { f.vm.snapshot?.lastUpdated == f.clock.now }
         XCTAssertEqual(f.vm.snapshot?.lastUpdated, f.clock.now)
         XCTAssertEqual(f.vm.snapshot?.tradingSession, .regular)
+        await settle { await f.sleeper.intervals.count == 4 }
         f.vm.stop(); await f.sleeper.wake(4, cancelled: true)
     }
 
@@ -1249,13 +1314,13 @@ final class GainsViewModelLifecycleRegressionTests: XCTestCase {
         var f: Fixture? = fixture(due: true)
         let holdings = f!.holdings, stock = f!.stock
         await stock.configure(gated: true)
-        weak var weakVM = f!.vm
+        let weakVM = { [weak vm = f!.vm] in vm }
         f!.vm.start()
         await settle { let h = await holdings.calls; let q = await stock.calls; return h == 1 && q == 1 }
         f!.vm.stop()
         f = nil
         for _ in 0..<100 { await Task.yield() }
-        XCTAssertNil(weakVM, "Cancellation-unaware SEC and quote work cannot own the model")
+        XCTAssertNil(weakVM(), "Cancellation-unaware SEC and quote work cannot own the model")
         await holdings.release(1)
         await stock.release(1)
     }
@@ -1396,14 +1461,14 @@ final class GainsViewModelLifecycleRegressionTests: XCTestCase {
         let outstanding = LifecycleOutstanding()
         var f: Fixture? = fixture(due: true, outstanding: outstanding)
         let holdings = f!.holdings, sleeper = f!.sleeper
-        weak var model = f!.vm
+        let model = { [weak vm = f!.vm] in vm }
         f!.vm.start()
         await settle { await holdings.calls == 1 }
         await holdings.release(1, count: 1)
         await settle { await outstanding.started }
         f!.vm.stop(); f = nil
         for _ in 0..<100 { await Task.yield() }
-        XCTAssertNil(model)
+        XCTAssertNil(model())
         await outstanding.release(); await sleeper.wake(1, cancelled: true)
     }
 
@@ -1411,12 +1476,12 @@ final class GainsViewModelLifecycleRegressionTests: XCTestCase {
         var f: Fixture? = fixture(at: date(1, 10, month: 7), notify: true)
         let notifications = f!.notifications, sleeper = f!.sleeper
         _ = f!.tracker.update(personID: "musk", paperGain: 1e9, at: date(), isQuotable: true)
-        weak var model = f!.vm
+        let model = { [weak vm = f!.vm] in vm }
         f!.vm.start()
         await settle { await notifications.requests.count == 1 }
         f!.vm.stop(); f = nil
         for _ in 0..<100 { await Task.yield() }
-        XCTAssertNil(model)
+        XCTAssertNil(model())
         await notifications.release(1); await sleeper.wake(1, cancelled: true)
     }
 
@@ -1604,14 +1669,93 @@ final class GainsViewModelLifecycleRegressionTests: XCTestCase {
         let calls = await notifications.requests.count
         XCTAssertEqual(calls, 1, "Reset cannot abandon an occupied physical delivery slot")
         XCTAssertLessThanOrEqual(retainedQuoteTaskCount(f!.vm), 1)
-        weak var model = f!.vm
+        let model = { [weak vm = f!.vm] in vm }
         f!.vm.stop(); f = nil
         for _ in 0..<100 { await Task.yield() }
-        XCTAssertNil(model)
+        XCTAssertNil(model())
         await notifications.release(1)
         for _ in 0..<100 { await Task.yield() }
         let afterStop = await notifications.requests.count
         XCTAssertEqual(afterStop, 1, "Stopped pending claims cannot drain after model release")
+    }
+
+    func testStoppedViewModelReleasesWhileChartTransportIsSuspended() async {
+        var f: Fixture? = fixture()
+        let stock = f!.stock
+        let sleeper = f!.sleeper
+        await stock.suspendHistory()
+        let model = { [weak vm = f!.vm] in vm }
+        f!.vm.start()
+        await settle { await stock.historyCalls == 1 }
+        for _ in 0..<5 {
+            f!.vm.stop()
+            f!.vm.start()
+            for _ in 0..<20 { await Task.yield() }
+        }
+        let count = await stock.historyCalls
+        XCTAssertEqual(count, 1)
+        f!.vm.stop()
+        f = nil
+        XCTAssertNil(model(), "A slow chart response must not own the view model")
+        await stock.resumeHistory()
+        let sleeps = await sleeper.intervals.count
+        for id in 1...max(1, sleeps) { await sleeper.wake(id, cancelled: true) }
+    }
+
+    func testSwitchingPeopleAtCapacityResumesLatestSelectionWhileClosed() async {
+        let f = fixture(at: date(1, 18, month: 7))
+        await f.stock.configure(gated: true)
+        f.vm.start()
+        await settle { await f.stock.calls == 1 }
+        f.vm.selectPerson(id: TrackedPersonProfile.huang.id)
+        await settle { await f.stock.calls == 2 }
+        f.vm.selectPerson(id: TrackedPersonProfile.bezos.id)
+        await f.stock.configure()
+        await f.stock.release(1)
+        await settle { f.vm.snapshot?.holdings.first?.symbol == "AMZN" }
+        await f.stock.release(2)
+        XCTAssertEqual(f.vm.snapshot?.holdings.map(\.symbol), ["AMZN"])
+        f.vm.stop()
+        let sleeps = await f.sleeper.intervals.count
+        for id in 1...max(1, sleeps) { await f.sleeper.wake(id, cancelled: true) }
+    }
+
+    func testRestartWhileClosedAdmitsDueSyncAsSoonAsCapacityReturns() async {
+        let f = fixture(at: date(1, 18, month: 7), due: true)
+        for count in 1...2 {
+            f.vm.start()
+            await settle { await f.holdings.calls == count }
+            f.vm.stop()
+        }
+        f.vm.start()
+        await f.holdings.release(1, count: 99)
+        await settle { await f.holdings.calls == 3 }
+        let admitted = await f.holdings.calls
+        XCTAssertEqual(admitted, 3)
+        XCTAssertEqual(f.settings.shareCount(for: "TSLA"), 1)
+        await f.holdings.release(2, count: 98)
+        await f.holdings.release(3, count: 5)
+        await settle { !f.vm.isSyncingHoldings }
+        XCTAssertEqual(f.settings.shareCount(for: "TSLA"), 5)
+        f.vm.stop()
+        for id in 1...3 { await f.sleeper.wake(id, cancelled: true) }
+    }
+
+    func testOwnershipEditRepricesLastQuoteAndDiscardsIncompatibleChart() async {
+        let f = fixture()
+        await f.vm.refresh()
+        let observed = f.vm.snapshot?.lastUpdated
+        XCTAssertFalse(f.vm.intradaySamples.isEmpty)
+        f.settings.setShareCount(7, for: "TSLA")
+        f.vm.holdingsDidChange()
+        XCTAssertTrue(f.vm.intradaySamples.isEmpty)
+        XCTAssertTrue(IntradayGainSampleStore(defaults: f.defaults).loadSamples(for: "musk").isEmpty)
+        f.clock.now = date(30, 12)
+        await f.stock.configure(fail: true)
+        await f.vm.refresh()
+        XCTAssertTrue(f.vm.hasStaleData)
+        XCTAssertEqual(f.vm.snapshot?.combinedPaperGain, 7)
+        XCTAssertEqual(f.vm.snapshot?.lastUpdated, observed)
     }
 
     func testRestartStormBoundsCancellationUnawareQuoteAndSECRequests() async {
@@ -1629,6 +1773,29 @@ final class GainsViewModelLifecycleRegressionTests: XCTestCase {
         for id in 1...max(holdings, 1) { await f.holdings.release(id) }
         let sleeps = await f.sleeper.intervals.count
         for id in 1...max(sleeps, 1) { await f.sleeper.wake(id, cancelled: true) }
+    }
+
+    func testSupersededSummaryReleasesCapacityForCurrentDayClose() async {
+        let f = fixture(at: date(1, 10, month: 7), notify: true)
+        _ = f.tracker.update(personID: "musk", paperGain: 1e9, at: date(), isQuotable: true)
+        var tasks: [Task<Void, Never>] = []
+        for expected in 1...2 {
+            tasks.append(Task { await f.vm.refresh() })
+            await settle { await f.notifications.requests.count == expected }
+            f.vm.stop()
+        }
+        await f.vm.refresh()
+        let atCapacity = await f.notifications.requests.count
+        XCTAssertEqual(atCapacity, 2)
+        await f.notifications.release(1, fails: true)
+        await settle { await f.notifications.requests.count == 3 }
+        let afterRelease = await f.notifications.requests.count
+        XCTAssertEqual(afterRelease, 3)
+        await f.notifications.release(2, fails: true)
+        await f.notifications.release(3)
+        for task in tasks { await task.value }
+        await settle { f.tracker.peekPendingFinalizedDay(for: "musk") == nil }
+        XCTAssertNil(f.tracker.peekPendingFinalizedDay(for: "musk"))
     }
 
     func testRepeatedResetBoundsDayClosePhysicalWorkWithoutBlockingQuotes() async {

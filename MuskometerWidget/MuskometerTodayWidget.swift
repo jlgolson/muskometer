@@ -2,15 +2,7 @@ import WidgetKit
 import SwiftUI
 import AppIntents
 
-/// Desktop widget for today’s paper P/L.
-///
-/// Density follows HIG glanceability:
-/// - **systemSmall** — full name + dominant P/L
-/// - **systemMedium** — full name + P/L/percent + full-density sparkline
-/// - **systemLarge** — full name + P/L + holdings + day’s sparkline (no scrub / no swing caption)
-///
-/// Chrome stays compact: person + P/L only — no brand + tagline stack.
-/// Each widget instance picks its own person via Edit Widget (`MuskometerWidgetConfigurationIntent`).
+/// Each widget instance picks its own person independently of the menu bar.
 struct MuskometerTodayWidget: Widget {
     let kind = WidgetBridge.kind
 
@@ -34,10 +26,10 @@ struct MuskometerTodayWidget: Widget {
 struct MuskometerTimelineEntry: TimelineEntry {
     let date: Date
     let payload: WidgetPersonPayload
-    let isPlaceholder: Bool
+    let refreshFailed: Bool
 
     static var placeholder: MuskometerTimelineEntry {
-        MuskometerTimelineEntry(date: .now, payload: .placeholder, isPlaceholder: true)
+        MuskometerTimelineEntry(date: .now, payload: .placeholder, refreshFailed: false)
     }
 }
 
@@ -55,48 +47,78 @@ struct MuskometerTimelineProvider: AppIntentTimelineProvider {
         if context.isPreview {
             return .placeholder
         }
-        return await makeEntry(for: configuration.person)
+        return await makeEntry(for: configuration.person, family: context.family)
     }
 
     func timeline(
         for configuration: MuskometerWidgetConfigurationIntent,
         in context: Context
     ) async -> Timeline<MuskometerTimelineEntry> {
-        let entry = await makeEntry(for: configuration.person)
-        let next = nextRefreshDate(
-            after: entry.date,
-            quotable: entry.payload.snapshot?.isQuotable == true
-        )
-        return Timeline(entries: [entry], policy: .after(next))
+        let entry = await makeEntry(for: configuration.person, family: context.family)
+        let refresh = nextRefreshDate(for: entry, family: context.family)
+        var entries = [entry]
+        // Retire today's chart at Eastern midnight, even when the next
+        // scheduled network refresh is after a weekend or holiday.
+        if !entry.payload.sparklineSamples.isEmpty,
+           let midnight = WidgetBridge.easternCalendar().dateInterval(of: .day, for: entry.date)?.end,
+           midnight < refresh {
+            var overnight = entry.payload
+            overnight.sparklineSamples = []
+            entries.append(MuskometerTimelineEntry(date: midnight, payload: overnight, refreshFailed: entry.refreshFailed))
+        }
+        return Timeline(entries: entries, policy: .after(refresh))
     }
 
-    private func makeEntry(for person: WidgetPersonOption) async -> MuskometerTimelineEntry {
-        var payload = basePayload(for: person)
+    private func nextRefreshDate(for entry: MuskometerTimelineEntry, family: WidgetFamily) -> Date {
+        let market = MarketHoursService()
+        let now = entry.date
+        if market.isMarketOpen(at: now) {
+            let next = now.addingTimeInterval(15 * 60)
+            return min(next, market.regularCloseDate(on: now) ?? next)
+        }
+        let retry = now.addingTimeInterval(60 * 60)
+        let open = market.nextOpenDate(from: now) ?? retry
+        if entry.refreshFailed { return min(open, retry) }
+        // A good closing quote can arrive without its chart. Allow one
+        // follow-up after close while keeping the successful price visible.
+        if family != .systemSmall, entry.payload.sparklineSamples.count < 2,
+           let close = market.regularCloseDate(on: now), now >= close, now < close.addingTimeInterval(3600) {
+            return min(open, retry)
+        }
+        return open
+    }
+
+    private func makeEntry(for person: WidgetPersonOption, family: WidgetFamily) async -> MuskometerTimelineEntry {
+        var payload = WidgetBridge.personPayload(
+            id: person.personID,
+            expectedSymbols: Set(person.defaultHoldings.map(\.symbol))
+        ) ?? defaultPayload(for: person)
+        if payload.manualHoldings != true {
+            let store = HoldingsFeedStore.shared
+            let profile = TrackedPersonProfile.profile(for: person.personID)
+            let previous = await store.cached?.people[person.personID]
+            do {
+                payload.updateHoldings(from: try await store.position(for: profile))
+            } catch {
+                payload.updateHoldings(from: previous)
+            }
+        }
         let holdings = payload.holdings
-        let fallbackSparkline = payload.sparklineSamples
-
-        async let quoteTask: WidgetSnapshotPayload? = refreshSnapshot(holdings: holdings)
-        async let sparkTask: [GainSample] = hydrateSparkline(holdings: holdings, fallback: fallbackSparkline)
-
-        let refreshed = await quoteTask
-        let sparkline = await sparkTask
-
-        if let refreshed {
-            payload.snapshot = refreshed
-        }
-        payload.sparklineSamples = WidgetBridge.todaysSparklineSamples(
-            from: sparkline,
-            snapshot: payload.snapshot
-        )
-        return MuskometerTimelineEntry(date: .now, payload: payload, isPlaceholder: false)
-    }
-
-    private func basePayload(for person: WidgetPersonOption) -> WidgetPersonPayload {
-        if let stored = WidgetBridge.personPayload(id: person.personID) {
-            return stored
-        }
-        // Defaults when the app hasn’t published this person yet (still refreshable via Yahoo).
-        return defaultPayload(for: person)
+        let fallback = payload.sparklineSamples
+        let market = MarketHoursService()
+        let now = Date.now
+        // Before the open and on nontrading days Yahoo returns a previous session.
+        let showsChart = family != .systemSmall &&
+            (market.isMarketOpen(at: now) || market.regularCloseDate(on: now).map { $0 <= now } == true)
+        async let chart: [GainSample] = showsChart ? hydrateSparkline(holdings: holdings, fallback: fallback) : []
+        let refreshed = await refreshSnapshot(holdings: holdings)
+        let samples = await chart
+        let date = Date.now
+        // A request that straddles a session boundary needs another check, too.
+        let stale = refreshed == nil || market.isMarketOpen(at: now) != market.isMarketOpen(at: date)
+        payload.snapshot = refreshed ?? payload.snapshot
+        payload.sparklineSamples = stale ? [] : WidgetBridge.todaysSparklineSamples(from: samples, now: date)
+        return MuskometerTimelineEntry(date: date, payload: payload, refreshFailed: stale)
     }
 
     private func defaultPayload(for person: WidgetPersonOption) -> WidgetPersonPayload {
@@ -130,24 +152,19 @@ struct MuskometerTimelineProvider: AppIntentTimelineProvider {
         holdings: [WidgetHoldingSpec],
         fallback: [GainSample]
     ) async -> [GainSample] {
-        let pairs = holdings.map { (symbol: $0.symbol, shareCount: $0.shareCount) }
+        let pairs = holdings.map { HoldingValuation(symbol: $0.symbol, shareCount: $0.shareCount, optionCount: $0.optionCount ?? 0) }
         let symbols = pairs.map(\.symbol)
         guard !symbols.isEmpty else { return fallback }
         do {
             let series = try await YahooFinanceStockPriceService().fetchIntradaySeries(for: symbols)
             let samples = SparklineHydrator.combinedSamples(holdings: pairs, seriesBySymbol: series)
             if samples.count >= 2 {
-                return Array(samples.suffix(WidgetBridge.maxSparklineSamples))
+                return samples
             }
         } catch {
             // Fall through to App Group / empty.
         }
         return fallback
-    }
-
-    private func nextRefreshDate(after date: Date, quotable: Bool) -> Date {
-        let interval: TimeInterval = quotable ? 15 * 60 : 60 * 60
-        return date.addingTimeInterval(interval)
     }
 }
 
@@ -155,275 +172,126 @@ struct MuskometerWidgetEntryView: View {
     @Environment(\.widgetFamily) private var family
     let entry: MuskometerTimelineEntry
 
-    var body: some View {
-        Group {
-            switch family {
-            case .systemSmall:
-                SmallWidgetView(entry: entry)
-            case .systemMedium:
-                MediumWidgetView(entry: entry)
-            case .systemLarge:
-                LargeWidgetView(entry: entry)
-            default:
-                MediumWidgetView(entry: entry)
-            }
-        }
-        .widgetURL(AppURLs.widgetOpen)
-    }
-}
+    private var isSmall: Bool { family == .systemSmall }
+    private var isLarge: Bool { family == .systemLarge }
+    private var snapshot: WidgetSnapshotPayload? { entry.payload.snapshot }
+    private var samples: [GainSample] { entry.payload.sparklineSamples }
+    private var gainColor: Color { widgetGainColor(snapshot?.combinedPaperGain ?? 0) }
 
-// MARK: - Size layouts
-
-private struct SmallWidgetView: View {
-    let entry: MuskometerTimelineEntry
-
-    private var gainAmount: Double { entry.payload.snapshot?.combinedPaperGain ?? 0 }
-    private var gainColor: Color { widgetGainColor(gainAmount) }
-    private var todayCaption: String {
-        let count = entry.payload.snapshot?.lines.count ?? entry.payload.holdings.count
-        return GainSummaryFormatter.todaySectionTitle(holdingCount: max(count, 1))
+    private var status: String {
+        guard let snapshot else { return "Quotes unavailable" }
+        if entry.refreshFailed { return "Stale data" }
+        return snapshot.isQuotable ? "Market open" : "Market closed"
     }
 
-    private var gainText: String {
-        guard let snap = entry.payload.snapshot else {
-            return entry.isPlaceholder ? "+$0.0B" : "—"
-        }
-        return CurrencyFormatter.formatCurrency(snap.combinedPaperGain)
+    private var updated: String? {
+        snapshot?.lastUpdated.formatted(date: .numeric, time: .shortened)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(entry.payload.displayName)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-
-            Text(gainText)
-                .font(.system(size: 34, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(gainColor)
-                .minimumScaleFactor(0.45)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .layoutPriority(1)
-
-            Spacer(minLength: 0)
-
-            HStack(spacing: 4) {
-                Text(todayCaption)
-                if let percent = entry.payload.snapshot.map({ CurrencyFormatter.formatPercent($0.combinedPercentChange) }) {
-                    Text("·")
-                    Text(percent)
-                        .monospacedDigit()
-                        .foregroundStyle(gainColor)
+        VStack(alignment: .leading, spacing: isSmall ? 4 : (isLarge ? 8 : 6)) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(entry.payload.displayName)
+                    .font(.system(size: 12, weight: .semibold))
+                    .lineLimit(isSmall ? 2 : 1)
+                if !isSmall, snapshot != nil {
+                    Spacer(minLength: 0)
+                    Text(status)
+                        .font(.system(size: 11))
                 }
             }
-            .font(.caption2.weight(.medium))
             .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(entry.payload.displayName), \(todayCaption) \(gainText)")
-    }
-}
 
-private struct MediumWidgetView: View {
-    let entry: MuskometerTimelineEntry
+            if let snapshot {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(CurrencyFormatter.formatCurrency(snapshot.combinedPaperGain))
+                        .font(.system(size: isLarge ? 36 : (isSmall ? 34 : 30), weight: .bold, design: .rounded))
+                        .minimumScaleFactor(isSmall ? 0.45 : 0.55)
+                    if !isSmall {
+                        Text(CurrencyFormatter.formatPercent(snapshot.combinedPercentChange))
+                            .font(isLarge ? .title3.weight(.semibold) : .subheadline.weight(.semibold))
+                    }
+                }
+                .lineLimit(1)
+                .monospacedDigit()
+                .foregroundStyle(gainColor)
+                .layoutPriority(1)
 
-    private var gainAmount: Double { entry.payload.snapshot?.combinedPaperGain ?? 0 }
-    private var gainColor: Color { widgetGainColor(gainAmount) }
-    private var todayCaption: String {
-        let count = entry.payload.snapshot?.lines.count ?? entry.payload.holdings.count
-        return GainSummaryFormatter.todaySectionTitle(holdingCount: max(count, 1))
-    }
-
-    private var gainText: String {
-        guard let snap = entry.payload.snapshot else {
-            return entry.isPlaceholder ? "+$0.0B" : "—"
-        }
-        return CurrencyFormatter.formatCurrency(snap.combinedPaperGain)
-    }
-
-    private var percentText: String? {
-        guard let snap = entry.payload.snapshot else { return nil }
-        return CurrencyFormatter.formatPercent(snap.combinedPercentChange)
-    }
-
-    private var samples: [GainSample] { entry.payload.sparklineSamples }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(entry.payload.displayName)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                WidgetMarketDot(isQuotable: entry.payload.snapshot?.isQuotable == true)
-            }
-
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(gainText)
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(gainColor)
-                    .minimumScaleFactor(0.55)
-                    .lineLimit(1)
-                if let percentText {
-                    Text(percentText)
+                if isSmall {
+                    Text(CurrencyFormatter.formatPercent(snapshot.combinedPercentChange))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(gainColor)
-                }
-                Spacer(minLength: 0)
-            }
-
-            Text(todayCaption)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-
-            if samples.count >= 2 {
-                WidgetSparklineView(samples: samples)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                Text("No chart yet")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilitySummary)
-    }
-
-    private var accessibilitySummary: String {
-        var parts = [entry.payload.displayName, "\(todayCaption) \(gainText)"]
-        if let percentText { parts.append(percentText) }
-        if samples.count >= 2 { parts.append("includes today’s sparkline") }
-        return parts.joined(separator: ", ")
-    }
-}
-
-private struct LargeWidgetView: View {
-    let entry: MuskometerTimelineEntry
-
-    private var gainAmount: Double { entry.payload.snapshot?.combinedPaperGain ?? 0 }
-    private var gainColor: Color { widgetGainColor(gainAmount) }
-
-    private var gainText: String {
-        guard let snap = entry.payload.snapshot else {
-            return entry.isPlaceholder ? "+$0.0B" : "—"
-        }
-        return CurrencyFormatter.formatCurrency(snap.combinedPaperGain)
-    }
-
-    private var percentText: String? {
-        guard let snap = entry.payload.snapshot else { return nil }
-        return CurrencyFormatter.formatPercent(snap.combinedPercentChange)
-    }
-
-    private var marketCaption: String {
-        entry.payload.snapshot?.isQuotable == true ? "Market open" : "Market closed"
-    }
-
-    private var samples: [GainSample] { entry.payload.sparklineSamples }
-    private var holdingLines: [WidgetHoldingLine] {
-        entry.payload.snapshot?.lines ?? []
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(entry.payload.displayName)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                WidgetMarketDot(isQuotable: entry.payload.snapshot?.isQuotable == true)
-            }
-
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(gainText)
-                    .font(.system(size: 36, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(gainColor)
-                    .minimumScaleFactor(0.5)
-                    .lineLimit(1)
-                if let percentText {
-                    Text(percentText)
-                        .font(.title3.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(gainColor)
-                }
-                Spacer(minLength: 0)
-            }
-
-            if holdingLines.count > 1 {
-                HStack(spacing: 14) {
-                    ForEach(holdingLines, id: \.symbol) { line in
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(line.symbol)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                            Text(CurrencyFormatter.formatCurrency(line.paperGain))
-                                .font(.callout.weight(.semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(widgetGainColor(line.paperGain))
-                                .minimumScaleFactor(0.7)
-                                .lineLimit(1)
-                        }
-                    }
                     Spacer(minLength: 0)
-                }
-            }
-
-            Group {
-                if samples.count >= 2 {
-                    WidgetSparklineView(samples: samples)
+                    Text(status)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
                 } else {
-                    Text("No chart yet")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    if isLarge, snapshot.lines.count > 1 {
+                        breakdown(snapshot.lines)
+                    }
+                    if samples.count >= 2 {
+                        WidgetSparklineView(samples: samples)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        Spacer(minLength: 0)
+                    }
                 }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            HStack(spacing: 6) {
-                WidgetMarketDot(isQuotable: entry.payload.snapshot?.isQuotable == true)
-                Text(marketCaption)
-                Spacer(minLength: 0)
-                if let updated = entry.payload.snapshot?.lastUpdated {
-                    Text(updated, style: .time)
-                        .monospacedDigit()
+                if let updated {
+                    Text(updated)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
+            } else {
+                Spacer(minLength: 0)
+                Text(status)
+                    .font(.headline)
+                Spacer(minLength: 0)
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilitySummary)
+        .widgetURL(AppURLs.widgetOpen)
+    }
+
+    private func breakdown(_ lines: [WidgetHoldingLine]) -> some View {
+        HStack(spacing: 14) {
+            ForEach(lines, id: \.symbol) { line in
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(line.symbol)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    Text(CurrencyFormatter.formatCurrency(line.paperGain))
+                        .font(.callout.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(widgetGainColor(line.paperGain))
+                        .minimumScaleFactor(0.7)
+                        .lineLimit(1)
+                }
+            }
+        }
     }
 
     private var accessibilitySummary: String {
-        var parts = [entry.payload.displayName, gainText]
-        if let percentText { parts.append(percentText) }
-        if samples.count >= 2 { parts.append("includes today’s sparkline") }
+        var parts = [entry.payload.displayName, status]
+        if let snapshot {
+            parts.append("Paper gain or loss \(CurrencyFormatter.formatCurrency(snapshot.combinedPaperGain))")
+            parts.append(CurrencyFormatter.formatPercent(snapshot.combinedPercentChange))
+            if let updated { parts.append("Last updated \(updated)") }
+            if isLarge, snapshot.lines.count > 1 {
+                parts += snapshot.lines.map { "\($0.symbol) \(CurrencyFormatter.formatCurrency($0.paperGain))" }
+            }
+            if !isSmall, samples.count >= 2 {
+                let values = samples.map(\.combinedPaperGain)
+                if let low = values.min(), let high = values.max() {
+                    parts.append("Intraday range \(CurrencyFormatter.formatCurrency(low)) to \(CurrencyFormatter.formatCurrency(high))")
+                }
+            }
+        }
         return parts.joined(separator: ", ")
-    }
-}
-
-// MARK: - Shared chrome
-
-private struct WidgetMarketDot: View {
-    let isQuotable: Bool
-
-    var body: some View {
-        Circle()
-            .fill(isQuotable ? Color("GainPositive") : Color.secondary)
-            .frame(width: 6, height: 6)
     }
 }
 

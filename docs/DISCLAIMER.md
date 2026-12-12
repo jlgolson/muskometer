@@ -4,7 +4,7 @@ Muskometer is an **entertainment** menu bar utility. It is **not** financial adv
 
 ## What the numbers mean
 
-- **Paper gains** are calculated as `share count × (current price − prior close)`.
+- **Paper gains** measure the change in estimated position value since the previous close. Vested options contribute intrinsic value only. Each option is worth the stock price less its exercise price, with a minimum of zero.
 - Figures are **illustrative** — they reflect reported holdings and live market prices, not realized wealth or cash flows.
 - Quotes may be delayed, stale, or wrong. SEC filings may lag actual ownership.
 - The **market-cap parity** card (“If Tesla had SpaceX’s market cap”) is a toy implied TSLA price under equal *company* market caps. It is **not** a merger announcement, fairness opinion, deal model, or investment thesis.

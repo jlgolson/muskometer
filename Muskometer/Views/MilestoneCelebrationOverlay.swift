@@ -174,8 +174,7 @@ struct MilestoneCelebrationOverlay: View {
     }
 }
 
-private struct ConfettiPiece: Identifiable {
-    let id = UUID()
+private struct ConfettiPiece {
     let origin: CGPoint
     let color: Color
     let size: CGSize

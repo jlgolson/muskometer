@@ -10,13 +10,16 @@ struct SettingsView: View {
     private let embeddedInPopover: Bool
     private let availableHeight: CGFloat?
 
-    @State private var selectedTab: SettingsTab = .general
+    @State private var selectedTab: SettingsTab
+    @State private var aboutPersonID: String
     @State private var refreshInterval: Double
     @State private var shareTexts: [String: String] = [:]
     @State private var shareErrors: [String: String] = [:]
     @State private var showingResetConfirmation = false
 
-    init(settings: AppSettings, viewModel: GainsViewModel? = nil, availableHeight: CGFloat? = nil, onDone: (() -> Void)? = nil) {
+    init(settings: AppSettings, viewModel: GainsViewModel? = nil, availableHeight: CGFloat? = nil, initialTab: SettingsTab = .general, onDone: (() -> Void)? = nil) {
+        _selectedTab = State(initialValue: initialTab)
+        _aboutPersonID = State(initialValue: settings.selectedPersonID)
         self.settings = settings
         self.viewModel = viewModel
         self.onDone = onDone
@@ -29,7 +32,7 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
 
-            // Five full titles do not fit a segmented control at this width (truncates
+            // The full section titles do not fit a segmented control at this width (truncates
             // to "…"). HIG: use a menu picker for section switching in a compact pane.
             Picker("Settings section", selection: $selectedTab) {
                 ForEach(SettingsTab.allCases) { tab in
@@ -50,12 +53,16 @@ struct SettingsView: View {
         }
         .frame(width: 560, height: availableHeight ?? min(618, max(1, (NSScreen.main?.visibleFrame.height ?? 682) - 64)))
         .onAppear {
-            syncTextFieldsFromSettings()
             // Re-check Login Items after user may have approved in System Settings
             // (launch reconcile only runs at app start, so pending can otherwise stick).
             settings.syncLaunchAtLoginFromService()
             // Re-show denied hint when opening Settings with thresholds already enabled.
             viewModel?.refreshNotificationAuthorizationMessageIfNeeded()
+        }
+        .onExitCommand {
+            shareTexts.removeAll()
+            shareErrors.removeAll()
+            if let onDone { onDone() } else { dismiss() }
         }
         .onDisappear {
             applyShareCounts()
@@ -65,15 +72,8 @@ struct SettingsView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             settings.syncLaunchAtLoginFromService()
         }
-        // Background SEC sync while Settings is open can update AppSettings without
-        // touching local shareTexts; keep fields in sync when a sync finishes.
-        .onChange(of: viewModel?.isSyncingHoldings ?? false) { wasSyncing, isSyncing in
-            if wasSyncing && !isSyncing {
-                syncTextFieldsFromSettings()
-            }
-        }
         .confirmationDialog(
-            "Reset all settings to defaults?",
+            "Reset app settings and this person’s data?",
             isPresented: $showingResetConfirmation,
             titleVisibility: .visible
         ) {
@@ -82,11 +82,11 @@ struct SettingsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This clears share counts, alerts, daily records, sparkline samples, milestones, and other preferences for \(settings.selectedProfile.displayName).")
+            Text("This restores app preferences to their defaults and resets holdings, alerts, daily records, chart history, and milestones for \(settings.selectedProfile.displayName).")
         }
         .onChange(of: settings.selectedPersonID) { _, _ in
             // Person is chosen from the popover tagline Menu; keep Holdings fields in sync.
-            syncTextFieldsFromSettings()
+            shareTexts.removeAll()
             shareErrors = [:]
         }
     }
@@ -113,6 +113,7 @@ struct SettingsView: View {
             case .alerts: alertsTab
             case .menuBar: menuBarTab
             case .holdings: holdingsTab
+            case .about: CalculationAboutSection(settings: settings, personID: $aboutPersonID)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -138,7 +139,6 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .keyboardShortcut(.cancelAction)
                 }
             }
         }
@@ -150,9 +150,11 @@ struct SettingsView: View {
             Link("Disclaimer", destination: AppURLs.disclaimer)
                 .font(.caption2)
 
-            Text(AppVersion.displayString)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+            if selectedTab != .about {
+                Text(AppVersion.displayString)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .center)
     }
@@ -192,6 +194,7 @@ struct SettingsView: View {
 
                 Slider(value: $refreshInterval, in: 60...120, step: 5)
                     .accessibilityLabel("Refresh interval")
+                    .accessibilityValue("\(Int(refreshInterval)) seconds")
                     .onChange(of: refreshInterval) { _, newValue in
                         settings.refreshIntervalSeconds = newValue
                     }
@@ -249,7 +252,8 @@ struct SettingsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            Text("Use ⌘⇧C to copy from anywhere. Global copy requires Accessibility permission in System Settings → Privacy & Security → Accessibility.")
+            Toggle("Use ⇧⌘C in other apps", isOn: $settings.globalCopyShortcut)
+            Text("Global copy requires Accessibility permission. It can replace the clipboard when another app uses the same shortcut.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -331,48 +335,56 @@ struct SettingsView: View {
 
     private var holdingsTab: some View {
         groupedCard {
+            Button {
+                aboutPersonID = settings.selectedPersonID
+                selectedTab = .about
+            } label: {
+                Label("How we calculate this", systemImage: "info.circle")
+            }
+            .buttonStyle(.link)
+            .accessibilityHint("Opens About with share calculations and SEC filings.")
+
             Text(holdingsPolicyCaption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             if let lastSync = settings.lastHoldingsSyncDate {
-                Text("Last SEC sync: \(lastSync.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if settings.selectedProfile.supportsSECForm4Reconstruction {
-                Text("Not yet synced from SEC.")
+                Text("Last sync: \(lastSync.formatted(date: .abbreviated, time: .shortened))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                Text("Using bundled ownership defaults for \(settings.selectedProfile.displayName).")
+                Text("No holdings sync yet.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
+            if let attempt = settings.lastHoldingsSyncAttemptAt,
+               attempt > (settings.lastHoldingsSyncDate ?? .distantPast),
+               viewModel?.holdingsSyncMessage == nil {
+                Label("Last sync failed. Previous counts kept.", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+            }
             if let source = settings.holdingsSyncSource {
                 Text(source)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
 
-            if let viewModel, settings.selectedProfile.supportsSECForm4Reconstruction {
+            if let viewModel {
                 Button {
                     Task {
                         await viewModel.syncHoldingsFromSEC()
-                        // SEC updates AppSettings share counts, not local @State.
-                        // Refresh fields so finish/disappear cannot rewrite pre-sync values.
-                        syncTextFieldsFromSettings()
                     }
                 } label: {
                     HStack(spacing: 6) {
                         if viewModel.isSyncingHoldings {
                             ProgressView().controlSize(.small)
                         }
-                        Text("Sync from SEC now")
+                        Text(settings.hasManualHoldings ? "Replace edits with latest holdings" : "Sync holdings now")
                     }
                 }
                 .buttonStyle(.bordered)
-                .disabled(viewModel.isSyncingHoldings)
+                .disabled(viewModel.isSyncingHoldings || !shareTexts.isEmpty)
 
                 if let message = viewModel.holdingsSyncMessage {
                     Text(message)
@@ -381,15 +393,11 @@ struct SettingsView: View {
                 }
             }
 
-            if settings.selectedProfile.supportsSECForm4Reconstruction {
-                Text("Ownership syncs about once a day from SEC filings. Prices refresh separately.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text("Share counts start from documented defaults and can be overridden below. Prices refresh separately.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text(settings.hasManualHoldings
+                 ? "Manual counts pause automatic updates for this person."
+                 : "Muskometer checks the shared SEC holdings file on GitHub daily. Manual edits pause updates.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
 
             if settings.selectedProfile.supportsMergerMarketCapParity {
                 Text("Outstanding: TSLA \(settings.outstandingProvenanceCaption(for: "TSLA")) · SPCX \(settings.outstandingProvenanceCaption(for: "SPCX"))")
@@ -399,7 +407,9 @@ struct SettingsView: View {
 
             ForEach(settings.selectedProfile.holdingSpecs) { spec in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(spec.symbol) shares (override)")
+                    Text(settings.optionCount(for: spec.symbol, personID: settings.selectedPersonID) > 0
+                         ? "\(spec.symbol) shares and vested options"
+                         : "\(spec.symbol) shares (override)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     TextField(spec.symbol, text: shareTextBinding(for: spec.symbol))
@@ -420,9 +430,27 @@ struct SettingsView: View {
 
     private var holdingsPolicyCaption: String {
         if settings.selectedProfile.supportsMergerMarketCapParity {
-            return "Beneficial ownership \(settings.selectedProfile.possessiveName) filings report (direct + trusts); SpaceX also counts vested options. Performance awards excluded until milestones."
+            return "Tesla and SpaceX exclude unearned performance shares. SpaceX includes vested options valued above the $8.3998 strike. Editing SPCX treats your entry as ordinary shares."
         }
-        return "Beneficial ownership \(settings.selectedProfile.possessiveName) filings report, including trusts and other indirect holdings when disclosed."
+        if settings.selectedPersonID == "ballmer" {
+            return "The bundled Microsoft estimate relies on old disclosures. Current ownership is uncertain."
+        }
+        if settings.selectedPersonID == "dell" {
+            return "Personal Class A and Class C shares only. Excludes the Michael & Susan Dell Foundation."
+        }
+        if settings.selectedPersonID == "bezos" {
+            return "Excludes trust shares for which Bezos disclaims beneficial ownership."
+        }
+        if settings.selectedPersonID == "page" {
+            return "GOOGL tracks Class B. The bundled GOOG estimate uses the April 2022 Class C balance adjusted for the 20-for-1 split."
+        }
+        if settings.selectedPersonID == "ellison" {
+            return "Oracle includes vested options valued above the $280.07 strike. Editing ORCL treats your entry as ordinary shares."
+        }
+        if settings.selectedPersonID == "brin" {
+            return "GOOGL tracks Class A and B. GOOG tracks Class C. Both exclude charitable remainder trusts."
+        }
+        return "These estimates include personal holdings and exclude independent charities and unearned performance awards."
     }
 
     private func notificationToggle(_ threshold: GainNotificationThreshold, viewModel: GainsViewModel) -> some View {
@@ -446,14 +474,12 @@ struct SettingsView: View {
     private func performResetToDefaults() {
         settings.resetToDefaults()
         refreshInterval = settings.refreshIntervalSeconds
-        syncTextFieldsFromSettings()
+        shareTexts.removeAll()
         shareErrors = [:]
 
         if let viewModel {
-            viewModel.reloadPersistedDisplayState()
-            UpdateCoordinator.resetNotificationDebounce()
+            viewModel.resetSelectedPersonDisplay()
             viewModel.updateCoordinator.stop()
-            Task { await viewModel.refresh(force: true) }
         }
     }
 
@@ -469,20 +495,19 @@ struct SettingsView: View {
     private func shareTextBinding(for symbol: String) -> Binding<String> {
         Binding(
             get: { shareTexts[symbol] ?? String(settings.shareCount(for: symbol)) },
-            set: { shareTexts[symbol] = $0 }
+            set: {
+                shareTexts[symbol] = $0
+                shareErrors[symbol] = nil
+            }
         )
-    }
-
-    private func syncTextFieldsFromSettings() {
-        var texts: [String: String] = [:]
-        for spec in settings.selectedProfile.holdingSpecs {
-            texts[spec.symbol] = String(settings.shareCount(for: spec.symbol))
-        }
-        shareTexts = texts
     }
 
     private func finish() {
         applyShareCounts()
+        guard shareErrors.isEmpty else {
+            selectedTab = .holdings
+            return
+        }
         if let onDone {
             onDone()
         } else {
@@ -491,39 +516,29 @@ struct SettingsView: View {
     }
 
     private func applyShareCounts() {
-        var countsChanged = false
+        // Unedited fields always read the current SEC value. A background
+        // sync never replaces a draft or gets undone by closing Settings.
+        guard !shareTexts.isEmpty else { return }
+        var edits: [String: Int64] = [:]
         var errors: [String: String] = [:]
-
         for spec in settings.selectedProfile.holdingSpecs {
             let symbol = spec.symbol
+            guard let text = shareTexts[symbol] else { continue }
             let stored = settings.shareCount(for: symbol)
-            let rawText = shareTexts[symbol] ?? String(stored)
-
-            // Field already shows the stored value — no write (avoids clobbering a
-            // concurrent SEC update when text was refreshed to match).
-            if rawText == String(stored) {
-                continue
-            }
-
-            switch ShareCountTextInput.resolve(rawText: rawText, storedCount: stored) {
+            switch ShareCountTextInput.resolve(rawText: text, storedCount: stored) {
             case .accepted(let count):
-                if stored != count {
-                    settings.setShareCount(count, for: symbol)
-                    countsChanged = true
-                }
-                shareTexts[symbol] = String(count)
-            case .restore(let storedCount, let errorMessage):
-                // Empty or invalid: keep stored holdings and force field text to match.
-                shareTexts[symbol] = String(storedCount)
-                if let errorMessage {
-                    errors[symbol] = errorMessage
-                }
+                if stored != count { edits[symbol] = count }
+            case .restore(_, let errorMessage):
+                errors[symbol] = errorMessage
             }
         }
-
         shareErrors = errors
-
-        if countsChanged, let viewModel {
+        guard errors.isEmpty else { return }
+        shareTexts.removeAll()
+        guard !edits.isEmpty else { return }
+        settings.saveManualHoldings(edits)
+        if let viewModel {
+            viewModel.holdingsDidChange()
             Task { await viewModel.refresh(force: true) }
         }
     }
@@ -531,80 +546,38 @@ struct SettingsView: View {
 
 private struct UpdatesSettingsContent: View {
     @Bindable var settings: AppSettings
-    @Bindable var coordinator: UpdateCoordinator
+    let coordinator: UpdateCoordinator
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Toggle(
-                coordinator.usesSparkle ? "Automatically check for updates" : "Notify of available updates",
-                isOn: $settings.notifyOfAvailableUpdates
-            )
-            .onChange(of: settings.notifyOfAvailableUpdates) { _, enabled in
-                if enabled {
-                    coordinator.start()
-                } else {
-                    coordinator.stop()
-                }
-            }
-
-            if let message = coordinator.notificationAuthorizationMessage {
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-
-            Text(
-                coordinator.usesSparkle
-                    ? "Uses Sparkle to download and install signed updates from muskometer.org. Automatic checks run about once per day when enabled."
-                    : "Checks GitHub once per day when enabled. When an update is available, you get a notification and a link to download from the release page."
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-            Button {
-                coordinator.checkNow()
-            } label: {
-                HStack(spacing: 6) {
-                    if coordinator.isChecking {
-                        ProgressView().controlSize(.small)
+            Toggle("Automatically check for updates", isOn: $settings.notifyOfAvailableUpdates)
+                .onChange(of: settings.notifyOfAvailableUpdates) { _, enabled in
+                    if enabled {
+                        coordinator.start()
+                    } else {
+                        coordinator.stop()
                     }
-                    Text(coordinator.isChecking ? "Checking…" : "Check for Updates Now")
                 }
+
+            Text("Sparkle checks muskometer.org about once a day when enabled and downloads signed updates from GitHub Releases.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Button("Check for Updates Now") {
+                coordinator.checkNow()
             }
             .buttonStyle(.bordered)
-            .disabled(coordinator.isChecking)
-
-            if let summary = coordinator.manualCheckSummary {
-                Text(summary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            if let update = coordinator.availableUpdate,
-               AppURLs.isTrustedReleasePageURL(update.releasePageURL) {
-                Link("Download update", destination: update.releasePageURL)
-                    .font(.caption)
-            }
-
-            if let error = coordinator.lastCheckError {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            } else if let lastCheck = coordinator.lastCheckDate, coordinator.manualCheckSummary != nil {
-                Text("Last checked \(lastCheck.formatted(date: .omitted, time: .shortened))")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
         }
     }
 }
 
-private enum SettingsTab: String, CaseIterable, Identifiable {
+enum SettingsTab: String, CaseIterable, Identifiable {
     case general
     case sharing
     case alerts
     case menuBar
     case holdings
+    case about
 
     var id: String { rawValue }
 
@@ -615,6 +588,7 @@ private enum SettingsTab: String, CaseIterable, Identifiable {
         case .alerts: return "Alerts"
         case .menuBar: return "Menu Bar"
         case .holdings: return "Holdings"
+        case .about: return "About"
         }
     }
 }

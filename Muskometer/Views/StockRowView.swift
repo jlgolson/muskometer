@@ -12,7 +12,7 @@ struct StockRowView: View {
                     Text(holding.symbol)
                         .font(.system(.headline, design: .rounded, weight: .semibold))
 
-                    Text("\(CurrencyFormatter.formatShareCount(holding.shareCount)) shares")
+                    Text("\(CurrencyFormatter.formatShareCount(holding.shareCount)) \(holding.optionCount > 0 ? "shares + options" : "shares")")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -24,7 +24,7 @@ struct StockRowView: View {
                         .font(.system(.body, design: .rounded, weight: .semibold))
                         .monospacedDigit()
 
-                    percentText(CurrencyFormatter.formatPercent(holding.quote.percentChange))
+                    percentText(CurrencyFormatter.formatPercent(holding.percentChange))
                         .font(.caption.weight(.medium))
                         .monospacedDigit()
                         .foregroundStyle(percentColor)
@@ -64,7 +64,7 @@ struct StockRowView: View {
         if animateValues {
             Text(text)
                 .contentTransition(.numericText())
-                .animation(.smooth(duration: 0.25), value: holding.quote.percentChange)
+                .animation(.smooth(duration: 0.25), value: holding.percentChange)
         } else {
             Text(text)
         }
@@ -104,10 +104,10 @@ struct StockRowView: View {
     }
 
     private var percentColor: Color {
-        if holding.quote.percentChange > 0 {
+        if holding.percentChange > 0 {
             return Color("GainPositive")
         }
-        if holding.quote.percentChange < 0 {
+        if holding.percentChange < 0 {
             return Color("GainNegative")
         }
         return .secondary

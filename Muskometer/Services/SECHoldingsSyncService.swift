@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Fetches reported share counts from recent SEC Form 4 filings for a tracked person profile.
 /// SEC requires a descriptive User-Agent: https://www.sec.gov/os/accessing-edgar-data
@@ -44,6 +47,7 @@ final class SECHoldingsSyncService: HoldingsSyncServiceProtocol, @unchecked Send
         var reached = Set<String>()
         var invalid = Set<String>()
         var filings: [String: [DatedOwnershipFiling]] = [:]
+        var anchorDisclosures: [String: Set<String>] = [:]
         var observationCount = 0
 
         while visited.count < Self.maxForm4AccessionsToScan && !expectedSymbols.isSubset(of: reached) {
@@ -66,32 +70,50 @@ final class SECHoldingsSyncService: HoldingsSyncServiceProtocol, @unchecked Send
                 invalid.formUnion(expectedSymbols.subtracting(reached)); continue
             }
             let data = try await fetchData(from: xmlURL, pacing: pacing)
-            guard let document = Form4OwnershipParser(data: data).observations() else {
+            guard let document = Form4OwnershipParser(data: data).observations(for: profile) else {
                 invalid.formUnion(expectedSymbols.subtracting(reached)); continue
             }
             let symbol = document.symbol
             guard expectedSymbols.contains(symbol), !reached.contains(symbol), let anchor = OwnershipAnchor.all[symbol] else { continue }
             observationCount += document.observations.count
             guard observationCount <= 10_000 else { invalid.formUnion(expectedSymbols.subtracting(reached)); break }
+            if document.documentType != metadata.form { invalid.insert(symbol) }
             if metadata.accession == anchor.accession {
                 reached.insert(symbol)
+                anchorDisclosures[symbol] = document.awardDisclosures
                 if metadata.filed != anchor.filed || metadata.form != "4" || document.hasUnresolvedRelevantRows || document.observations != anchor.observations {
                     invalid.insert(symbol)
                 }
                 continue
             }
-            if document.hasUnresolvedRelevantRows || (document.documentType != nil && document.documentType != metadata.form) {
+            if document.hasUnresolvedRelevantRows {
                 invalid.insert(symbol)
             }
             filings[symbol, default: []].append(DatedOwnershipFiling(metadata: metadata, document: document))
         }
         var sharesBySymbol: [String: Int64] = [:]
+        var asOfBySymbol: [String: String] = [:]
+        var optionShares: [String: Int64] = [:]
         for symbol in expectedSymbols where reached.contains(symbol) && !invalid.contains(symbol) {
-            guard let anchor = OwnershipAnchor.all[symbol], let total = OwnershipReconstruction.total(anchor: anchor, filings: filings[symbol] ?? []) else { continue }
-            sharesBySymbol[symbol] = total
+            let updates = filings[symbol] ?? []
+            // New or changed award terms require a reviewed exclusion. A
+            // repeated anchor footnote alone does not change the calculation.
+            guard let anchor = OwnershipAnchor.all[symbol], let disclosures = anchorDisclosures[symbol],
+                  updates.allSatisfy({ !$0.document.hasPotentialAwardTransaction &&
+                      $0.document.awardDisclosures.isSubset(of: disclosures) }),
+                  let result = OwnershipReconstruction.total(anchor: anchor, filings: updates) else { continue }
+            sharesBySymbol[symbol] = result.shares
+            asOfBySymbol[symbol] = result.asOf
+            if let options = result.options { optionShares[symbol] = options }
+        }
+        let sources = sharesBySymbol.keys.sorted().compactMap { symbol -> String? in
+            guard let anchor = OwnershipAnchor.all[symbol] else { return nil }
+            let latest = filings[symbol]?.map(\.metadata.filed).max() ?? anchor.filed
+            return "\(symbol) \(max(anchor.filed, latest))"
         }
         return HoldingsSyncResult(sharesBySymbol: sharesBySymbol, syncedAt: .now,
-                                  sourceDescription: "SEC EDGAR Form 4 (CIK \(profile.secCIKPadded))")
+                                  sourceDescription: "SEC Form 4 filings · " + sources.joined(separator: " · "),
+                                  asOfBySymbol: asOfBySymbol, optionShares: optionShares)
     }
 
     private func resolveForm4XMLURL(accession: String, pacing: SECRequestPacing) async throws -> URL? {
@@ -212,7 +234,7 @@ private enum OwnershipReconstruction {
         var quantity: Int64
     }
 
-    static func total(anchor: OwnershipAnchor, filings: [DatedOwnershipFiling]) -> Int64? {
+    static func total(anchor: OwnershipAnchor, filings: [DatedOwnershipFiling]) -> (shares: Int64, asOf: String, options: Int64?)? {
         let knownBuckets = Set(anchor.observations.map(\.bucket))
         var events = anchor.observations.map {
             Event(observation: $0, accession: anchor.accession, filed: anchor.filed,
@@ -273,6 +295,67 @@ private enum OwnershipReconstruction {
             guard filingTotals.count == 1 else { return nil }
             balances[bucket] = filingTotals.first
         }
-        return OwnershipNumber.total(balances)
+        // Reconcile the original gross balances first, including amendments.
+        // Tesla F2 is embedded in direct common only. SpaceX already omits its
+        // unearned awards from the tables and includes a vested option holding.
+        if anchor.symbol == "TSLA" {
+            let direct = OwnershipBucket(security: "Common Stock", ownership: "D", nature: "")
+            guard let gross = balances[direct], gross >= TSLAHoldings.unearnedPerformanceShares else { return nil }
+            balances[direct] = gross - TSLAHoldings.unearnedPerformanceShares
+        }
+        guard let total = OwnershipNumber.total(balances), let asOf = events.map(\.date).max() else { return nil }
+        // Carry the reconciled remaining options separately. Exercising can
+        // change their mix with common shares while the total stays constant.
+        let options = balances.filter { $0.key.strike != nil }
+        guard options.count <= 1 else { return nil }
+        return (total, asOf, options.first?.value)
     }
+}
+
+extension TrackedPersonProfile {
+    /// True when every holding has a verified Form 4 reconstruction anchor.
+    var supportsSECForm4Reconstruction: Bool {
+        holdingSpecs.allSatisfy { OwnershipAnchor.all[$0.symbol] != nil }
+    }
+}
+
+/// Immutable observations transcribed from the verified public Form 4 XML.
+/// Holding rows without transaction dates are observed at filing, not backdated to periodOfReport.
+struct OwnershipAnchor {
+    let symbol: String
+    let accession: String
+    let filed: String
+    let observations: [OwnershipObservation]
+
+    static let all: [String: OwnershipAnchor] = [
+        "SPCX": OwnershipAnchor(symbol: "SPCX", accession: "0001628280-26-044069", filed: "2026-06-17", observations: [
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class A Common Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 551349985, effectiveDate: "2026-02-02", rowKind: "nonDerivativeTransaction", rowOrder: 0),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class A Common Stock", ownership: "I", nature: "By Trust"), quantity: 186545, effectiveDate: "2026-02-02", rowKind: "nonDerivativeTransaction", rowOrder: 1),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class A Common Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 526177290, effectiveDate: "2026-03-23", rowKind: "nonDerivativeTransaction", rowOrder: 2),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class A Common Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 526165900, effectiveDate: "2026-04-02", rowKind: "nonDerivativeTransaction", rowOrder: 3),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class A Common Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 526165420, effectiveDate: "2026-04-02", rowKind: "nonDerivativeTransaction", rowOrder: 4),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class A Common Stock", ownership: "I", nature: "By Trust"), quantity: 0, effectiveDate: "2026-04-02", rowKind: "nonDerivativeTransaction", rowOrder: 5),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class A Common Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 808780270, effectiveDate: "2026-06-15", rowKind: "nonDerivativeTransaction", rowOrder: 6),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class A Common Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 827298770, effectiveDate: "2026-06-15", rowKind: "nonDerivativeTransaction", rowOrder: 7),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class A Common Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 842091670, effectiveDate: "2026-06-15", rowKind: "nonDerivativeTransaction", rowOrder: 8),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class A Common Stock", ownership: "I", nature: "By EM 2024 GRAT-A"), quantity: 7402770, effectiveDate: nil, rowKind: "nonDerivativeHolding", rowOrder: 9),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class B Common Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 663806095, effectiveDate: "2026-02-02", rowKind: "derivativeTransaction", rowOrder: 10),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Series A Preferred Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 0, effectiveDate: "2026-06-15", rowKind: "derivativeTransaction", rowOrder: 11),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class B Common Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 3538534145, effectiveDate: "2026-06-15", rowKind: "derivativeTransaction", rowOrder: 12),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Series A Preferred Stock", ownership: "I", nature: "By Mission Trust"), quantity: 0, effectiveDate: "2026-06-15", rowKind: "derivativeTransaction", rowOrder: 13),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class B Common Stock", ownership: "I", nature: "By Mission Trust"), quantity: 127426150, effectiveDate: "2026-06-15", rowKind: "derivativeTransaction", rowOrder: 14),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Series B Preferred Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 0, effectiveDate: "2026-06-15", rowKind: "derivativeTransaction", rowOrder: 15),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class B Common Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 3788654145, effectiveDate: "2026-06-15", rowKind: "derivativeTransaction", rowOrder: 16),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Series C Preferred Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 0, effectiveDate: "2026-06-15", rowKind: "derivativeTransaction", rowOrder: 17),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Series H Preferred Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 0, effectiveDate: "2026-06-15", rowKind: "derivativeTransaction", rowOrder: 18),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Series I Preferred Stock", ownership: "I", nature: "By Elon Musk Revocable Trust"), quantity: 0, effectiveDate: "2026-06-15", rowKind: "derivativeTransaction", rowOrder: 19),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Class B Common Stock", ownership: "I", nature: "By Musk 2017 Sprinkling Trust"), quantity: 900495, effectiveDate: nil, rowKind: "derivativeHolding", rowOrder: 20),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Option to Buy (Class B Common Stock)", ownership: "D", nature: "", strike: "8.3998", expiration: "2031-02-11"), quantity: 350000000, effectiveDate: nil, rowKind: "derivativeHolding", rowOrder: 21),
+        ]),
+        "TSLA": OwnershipAnchor(symbol: "TSLA", accession: "0001104659-26-075213", filed: "2026-06-17", observations: [
+            OwnershipObservation(bucket: OwnershipBucket(security: "Common Stock", ownership: "D", nature: ""), quantity: 727704534, effectiveDate: "2026-06-16", rowKind: "nonDerivativeTransaction", rowOrder: 0),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Common Stock", ownership: "D", nature: ""), quantity: 710172677, effectiveDate: "2026-06-16", rowKind: "nonDerivativeTransaction", rowOrder: 1),
+            OwnershipObservation(bucket: OwnershipBucket(security: "Common Stock", ownership: "I", nature: "By Trust"), quantity: 413152109, effectiveDate: nil, rowKind: "nonDerivativeHolding", rowOrder: 2),
+        ]),
+    ]
 }

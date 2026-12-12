@@ -313,6 +313,43 @@ final class YahooFinanceStockPriceServiceTests: XCTestCase {
         XCTAssertEqual(quotes.first?.previousClose, 245)
     }
 
+    func testNonpositiveQuotePricesAndBaselinesAreRejected() async throws {
+        MockURLProtocol.requestHandler = { request in
+            let symbol = request.url!.lastPathComponent
+            let body = Self.chartJSON(
+                shortName: symbol,
+                regularMarketPrice: symbol == "TSLA" ? 0 : 250,
+                chartPreviousClose: symbol == "SPCX" ? -1 : 245
+            )
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
+        }
+        let service = YahooFinanceStockPriceService(session: session)
+        let quotes = try await service.fetchQuotes(for: ["TSLA", "SPCX", "MSFT"])
+        XCTAssertEqual(quotes.map(\.symbol), ["MSFT"])
+    }
+
+    func testPriorSessionTradeRejectedOnlyAfterLocalOpen() async throws {
+        let formatter = ISO8601DateFormatter()
+        let friday = try XCTUnwrap(formatter.date(from: "2026-12-11T21:00:00Z"))
+        let monday = try XCTUnwrap(formatter.date(from: "2026-12-14T14:35:00Z"))
+        MockURLProtocol.requestHandler = { request in
+            let symbol = request.url!.lastPathComponent
+            let body = Self.chartJSON(
+                shortName: symbol, regularMarketPrice: 250, chartPreviousClose: 245,
+                marketState: symbol == "TSLA" ? "CLOSED" : "REGULAR",
+                regularMarketTime: symbol == "TSLA" ? friday : monday
+            )
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
+        }
+        let beforeOpen = YahooFinanceStockPriceService(session: session, dateProvider: { monday.addingTimeInterval(-600) })
+        let previous = try await beforeOpen.fetchQuotes(for: ["TSLA"])
+        XCTAssertEqual(previous.first?.currentPrice, 250)
+
+        let afterOpen = YahooFinanceStockPriceService(session: session, dateProvider: { monday })
+        let current = try await afterOpen.fetchQuotes(for: ["TSLA", "SPCX"])
+        XCTAssertEqual(current.map(\.symbol), ["SPCX"])
+    }
+
     func testAllSymbolFailuresThrow() async {
         MockURLProtocol.requestHandler = { request in
             let response = HTTPURLResponse(
@@ -414,8 +451,8 @@ final class YahooFinanceStockPriceServiceTests: XCTestCase {
             XCTAssertEqual(request.url?.query?.contains("range=1d"), true)
             let body = Self.intradayChartJSON(
                 chartPreviousClose: 245,
-                timestamps: [1_700_000_000, 1_700_000_300],
-                closes: [246.5, 247.0]
+                timestamps: [1_699_913_600, 1_700_000_000, 1_700_000_300],
+                closes: [240, 246.5, 247.0]
             )
             let response = HTTPURLResponse(
                 url: request.url!,
@@ -428,7 +465,8 @@ final class YahooFinanceStockPriceServiceTests: XCTestCase {
 
         let service = YahooFinanceStockPriceService(
             session: session,
-            marketHours: FixedMarketHours(session: .regular)
+            marketHours: FixedMarketHours(session: .regular),
+            dateProvider: { Date(timeIntervalSince1970: 1_700_000_300) }
         )
         let series = try await service.fetchIntradaySeries(for: ["TSLA"])
         let tsla = try XCTUnwrap(series["TSLA"])
@@ -479,7 +517,8 @@ final class YahooFinanceStockPriceServiceTests: XCTestCase {
         preMarketPrice: Double? = nil,
         postMarketPrice: Double? = nil,
         chartPreviousClose: Double,
-        marketState: String? = nil
+        marketState: String? = nil,
+        regularMarketTime: Date? = nil
     ) -> Data {
         var metaFields = [
             "\"shortName\": \"\(shortName)\"",
@@ -495,6 +534,9 @@ final class YahooFinanceStockPriceServiceTests: XCTestCase {
         }
         if let marketState {
             metaFields.append("\"marketState\": \"\(marketState)\"")
+        }
+        if let regularMarketTime {
+            metaFields.append("\"regularMarketTime\": \(Int(regularMarketTime.timeIntervalSince1970))")
         }
 
         return """
@@ -542,7 +584,7 @@ final class AppSettingsTests: XCTestCase {
 
         let settings = AppSettings(defaults: defaults)
 
-        XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
+        XCTAssertEqual(settings.shareCount(for: "TSLA"), 699_580_882)
         XCTAssertEqual(settings.shareCount(for: "SPCX"), 5_116_475_230)
         XCTAssertEqual(settings.selectedPersonID, TrackedPersonProfile.musk.id)
         XCTAssertTrue(settings.showMenuBarIcon)
@@ -584,7 +626,7 @@ final class AppSettingsTests: XCTestCase {
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
 
-        let settings = AppSettings(defaults: defaults)
+        let settings = AppSettings(defaults: defaults, launchAtLoginManager: MockLaunchAtLoginManager())
         settings.showMergerParityCard = false
         settings.resetToDefaults()
         XCTAssertTrue(settings.showMergerParityCard)
@@ -606,7 +648,7 @@ final class IssuerSharesOutstandingTests: XCTestCase {
     private func makeSettings(suiteName: String = "MuskometerTests-outstanding-\(UUID().uuidString)") -> (AppSettings, UserDefaults) {
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
-        return (AppSettings(defaults: defaults), defaults)
+        return (AppSettings(defaults: defaults, launchAtLoginManager: MockLaunchAtLoginManager()), defaults)
     }
 
     func testBundledDefaultsAndKeys() {
@@ -738,7 +780,7 @@ final class IssuerSharesOutstandingTests: XCTestCase {
 
         XCTAssertEqual(settings.sharesOutstanding(for: "TSLA"), IssuerSharesOutstanding.defaultTSLA)
         XCTAssertEqual(settings.sharesOutstanding(for: "SPCX"), IssuerSharesOutstanding.defaultSPCX)
-        XCTAssertEqual(settings.shareCount(for: "TSLA"), 1_123_324_786)
+        XCTAssertEqual(settings.shareCount(for: "TSLA"), 699_580_882)
         XCTAssertEqual(settings.shareCount(for: "SPCX"), 5_116_475_230)
     }
 
@@ -955,7 +997,7 @@ final class MockIssuerOutstandingSyncService: IssuerOutstandingSyncServiceProtoc
 
     init(result: [String: Int64]) {
         self.result = result.mapValues { shares in
-            IssuerOutstandingFact(shares: shares, periodEnd: "2026-01-01", filed: "2026-01-02")
+            IssuerOutstandingFact(shares: shares, periodEnd: "2026-11-01", filed: "2026-11-02")
         }
     }
 
@@ -1254,13 +1296,15 @@ final class ShareImageExporterTests: XCTestCase {
     }
 
     func testCopiesTextSummaryToPasteboard() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
         let snapshot = sampleSnapshot()
 
         XCTAssertTrue(
-            ShareImageExporter.copyToPasteboard(snapshot: snapshot, profile: .musk, format: .text)
+            ShareImageExporter.copyToPasteboard(snapshot: snapshot, profile: .musk, format: .text, pasteboard: pasteboard)
         )
         XCTAssertEqual(
-            NSPasteboard.general.string(forType: .string),
+            pasteboard.string(forType: .string),
             GainSummaryFormatter.format(snapshot)
         )
     }
@@ -1279,6 +1323,8 @@ final class ShareImageExporterTests: XCTestCase {
     }
 
     func testCopiesTextSummaryWithParityPunchline() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
         let snapshot = sampleSnapshot()
         let parity = MergerParityPresentation(
             impliedTSLAPrice: 1_250.40,
@@ -1291,10 +1337,11 @@ final class ShareImageExporterTests: XCTestCase {
                 snapshot: snapshot,
                 profile: .musk,
                 format: .text,
-                parity: parity
+                parity: parity,
+                pasteboard: pasteboard
             )
         )
-        let text = NSPasteboard.general.string(forType: .string) ?? ""
+        let text = pasteboard.string(forType: .string) ?? ""
         XCTAssertTrue(text.contains("If Tesla had SpaceX's market cap"))
         XCTAssertTrue(text.contains(CurrencyFormatter.formatPrice(parity.impliedTSLAPrice)))
     }
@@ -1707,6 +1754,42 @@ final class IntradayGainSampleStoreTests: XCTestCase {
         XCTAssertEqual(samples.first?.timestamp, monday)
     }
 
+    func testLateHistoryPreservesLiveObservationsAndRejectsOlderSession() throws {
+        let (store, _) = makeStore(isMarketOpen: true)
+        let now = try easternDate(year: 2026, month: 6, day: 30, hour: 11)
+        store.append(personID: "musk", combinedPaperGain: 42, at: now)
+        XCTAssertFalse(store.mergeHistory([
+            GainSample(timestamp: now.addingTimeInterval(-86400), combinedPaperGain: 2)
+        ], for: "musk"))
+        XCTAssertTrue(store.mergeHistory([
+            GainSample(timestamp: now.addingTimeInterval(-300), combinedPaperGain: 7),
+            GainSample(timestamp: now, combinedPaperGain: 10)
+        ], for: "musk"))
+        XCTAssertEqual(store.persistedSamples(for: "musk").map(\.combinedPaperGain), [7, 42])
+        store.reloadFromDefaults(for: "musk")
+        XCTAssertTrue(store.mergeHistory([
+            GainSample(timestamp: now.addingTimeInterval(-300), combinedPaperGain: 12),
+            GainSample(timestamp: now, combinedPaperGain: 14)
+        ], for: "musk"))
+        XCTAssertEqual(store.samples.map(\.combinedPaperGain), [12, 42])
+        XCTAssertTrue(store.persistedSamples(for: "bezos").isEmpty)
+        XCTAssertEqual(store.samples.last?.combinedPaperGain, 42)
+    }
+
+    func testStoredChartIsBoundedAndCorruptionIsRetired() throws {
+        struct State: Encodable { let dayKey: String; let samples: [GainSample] }
+        let (store, defaults) = makeStore(isMarketOpen: true)
+        let now = try easternDate(year: 2026, month: 6, day: 30, hour: 11)
+        let samples = (0...400).map { GainSample(timestamp: now.addingTimeInterval(Double($0)), combinedPaperGain: Double($0)) }
+        let key = "intradayGainSampleStore_musk"
+        defaults.set(try JSONEncoder().encode(State(dayKey: "2026-06-30", samples: samples)), forKey: key)
+        XCTAssertEqual(store.loadSamples(for: "musk"), Array(samples.dropFirst()))
+        defaults.set(Data("broken".utf8), forKey: key)
+        store.reloadFromDefaults(for: "musk")
+        XCTAssertTrue(store.samples.isEmpty)
+        XCTAssertNil(defaults.data(forKey: key))
+    }
+
     func testReplaceSamplesHydratesAndPersists() throws {
         let suiteName = "MuskometerTests-intraday-hydrate-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -1764,7 +1847,7 @@ final class SparklineHydratorTests: XCTestCase {
         )
 
         let samples = SparklineHydrator.combinedSamples(
-            holdings: [(symbol: "NVDA", shareCount: 1_000)],
+            holdings: [HoldingValuation(symbol: "NVDA", shareCount: 1_000, optionCount: 0)],
             seriesBySymbol: ["NVDA": series]
         )
 
@@ -1795,8 +1878,8 @@ final class SparklineHydratorTests: XCTestCase {
 
         let samples = SparklineHydrator.combinedSamples(
             holdings: [
-                (symbol: "TSLA", shareCount: 10),
-                (symbol: "SPCX", shareCount: 100),
+                HoldingValuation(symbol: "TSLA", shareCount: 10, optionCount: 0),
+                HoldingValuation(symbol: "SPCX", shareCount: 100, optionCount: 0),
             ],
             seriesBySymbol: ["TSLA": tsla, "SPCX": spcx]
         )
@@ -1816,8 +1899,8 @@ final class SparklineHydratorTests: XCTestCase {
         )
         let samples = SparklineHydrator.combinedSamples(
             holdings: [
-                (symbol: "TSLA", shareCount: 1),
-                (symbol: "SPCX", shareCount: 1),
+                HoldingValuation(symbol: "TSLA", shareCount: 1, optionCount: 0),
+                HoldingValuation(symbol: "SPCX", shareCount: 1, optionCount: 0),
             ],
             seriesBySymbol: ["TSLA": series]
         )
@@ -2221,6 +2304,13 @@ final class MenuBarDisplayModeCycleMatcherTests: XCTestCase {
 
 @MainActor
 final class ShareShortcutMatcherTests: XCTestCase {
+    func testShareShortcutDoesNotStealOtherModifierCombinations() {
+        for extra in [NSEvent.ModifierFlags.control, .option] {
+            XCTAssertFalse(ShareShortcutMatcher.matches(modifierFlags: [.command, .shift, extra],
+                                                        charactersIgnoringModifiers: "C"))
+        }
+    }
+
     func testMatchesCommandShiftC() {
         XCTAssertTrue(
             ShareShortcutMatcher.matches(
@@ -2268,316 +2358,55 @@ final class MutableMockStockService: StockPriceServiceProtocol {
     }
 }
 
-final class SemanticVersionTests: XCTestCase {
-    func testNewerPatchVersion() {
-        XCTAssertTrue(SemanticVersion.isNewer("0.1.1", than: "0.1.0"))
-    }
-
-    func testNewerMinorVersion() {
-        XCTAssertTrue(SemanticVersion.isNewer("0.2.0", than: "0.1.9"))
-    }
-
-    func testEqualVersions() {
-        XCTAssertFalse(SemanticVersion.isNewer("0.1.0", than: "0.1.0"))
-        XCTAssertEqual(SemanticVersion.compare("1.0", "1.0.0"), 0)
-    }
-
-    func testOlderVersionIsNotNewer() {
-        XCTAssertFalse(SemanticVersion.isNewer("0.1.0", than: "0.2.0"))
-    }
-}
-
-final class GitHubReleaseUpdateCheckerTests: XCTestCase {
-    private var session: URLSession!
-
-    override func setUp() {
-        super.setUp()
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [MockURLProtocol.self]
-        session = URLSession(configuration: config)
-        MockURLProtocol.requestHandler = nil
-    }
-
-    override func tearDown() {
-        MockURLProtocol.requestHandler = nil
-        session = nil
-        super.tearDown()
-    }
-
-    func testReturnsUpdateWhenRemoteVersionIsNewer() async throws {
-        let apiURL = URL(string: "https://api.github.com/repos/jlgolson/muskometer/releases/latest")!
-        let releaseURL = URL(string: "https://github.com/jlgolson/muskometer/releases/tag/v0.2.0")!
-
-        MockURLProtocol.requestHandler = { request in
-            XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent")?.hasPrefix("Muskometer/"), true)
-            XCTAssertEqual(request.value(forHTTPHeaderField: "Accept"), "application/vnd.github+json")
-
-            let body = """
-            {
-              "tag_name": "v0.2.0",
-              "html_url": "\(releaseURL.absoluteString)",
-              "published_at": "2026-07-02T12:00:00Z",
-              "prerelease": false
-            }
-            """.data(using: .utf8)!
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            return (response, body)
-        }
-
-        let checker = GitHubReleaseUpdateChecker(session: session, apiURL: apiURL)
-        let result = try await checker.checkForUpdate(currentVersion: "0.1.0")
-
-        XCTAssertEqual(result?.availableVersion, "0.2.0")
-        XCTAssertEqual(result?.releasePageURL, releaseURL)
-        XCTAssertNotNil(result?.publishedAt)
-    }
-
-    func testSkipsPrerelease() async throws {
-        let apiURL = URL(string: "https://api.github.com/repos/jlgolson/muskometer/releases/latest")!
-
-        MockURLProtocol.requestHandler = { request in
-            let body = """
-            {
-              "tag_name": "v0.2.0",
-              "html_url": "https://github.com/jlgolson/muskometer/releases/tag/v0.2.0",
-              "published_at": null,
-              "prerelease": true
-            }
-            """.data(using: .utf8)!
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            return (response, body)
-        }
-
-        let checker = GitHubReleaseUpdateChecker(session: session, apiURL: apiURL)
-        let result = try await checker.checkForUpdate(currentVersion: "0.1.0")
-        XCTAssertNil(result)
-    }
-
-    func testReturnsNilWhenCurrentVersionIsUpToDate() async throws {
-        let apiURL = URL(string: "https://api.github.com/repos/jlgolson/muskometer/releases/latest")!
-
-        MockURLProtocol.requestHandler = { request in
-            let body = """
-            {
-              "tag_name": "v0.1.0",
-              "html_url": "https://github.com/jlgolson/muskometer/releases/tag/v0.1.0",
-              "published_at": null,
-              "prerelease": false
-            }
-            """.data(using: .utf8)!
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            return (response, body)
-        }
-
-        let checker = GitHubReleaseUpdateChecker(session: session, apiURL: apiURL)
-        let result = try await checker.checkForUpdate(currentVersion: "0.1.0")
-        XCTAssertNil(result)
-    }
-
-    func testThrowsOnNon200Response() async {
-        let apiURL = URL(string: "https://api.github.com/repos/jlgolson/muskometer/releases/latest")!
-
-        MockURLProtocol.requestHandler = { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 403,
-                httpVersion: nil,
-                headerFields: nil
-            )!
-            return (response, Data())
-        }
-
-        let checker = GitHubReleaseUpdateChecker(session: session, apiURL: apiURL)
-
-        do {
-            _ = try await checker.checkForUpdate(currentVersion: "0.1.0")
-            XCTFail("Expected UpdateCheckError")
-        } catch let error as UpdateCheckError {
-            XCTAssertEqual(error, .invalidResponse(statusCode: 403))
-        } catch {
-            XCTFail("Unexpected error: \(error)")
-        }
-    }
-}
-
 @MainActor
 final class UpdateCoordinatorTests: XCTestCase {
-    private func makeCoordinator(
-        defaults: UserDefaults,
-        settings: AppSettings,
-        checkerResult: UpdateCheckResult?,
-        deliverer: MockUpdateNotificationDeliverer = MockUpdateNotificationDeliverer()
-    ) -> UpdateCoordinator {
-        let checker = MockUpdateChecker(result: checkerResult)
-        return UpdateCoordinator(
-            settings: settings,
-            defaults: defaults,
-            notificationDeliverer: deliverer,
-            githubChecker: checker
-        )
+    private final class MockSparkleUpdater: SparkleUpdating {
+        var started = false
+        var automaticallyChecksForUpdates = false
+        var manualChecks = 0
+
+        func start() { started = true }
+        func checkForUpdates() { manualChecks += 1 }
     }
 
-    func testDoesNotNotifyWhenDisabled() async {
-        let suiteName = "MuskometerTests-update-disabled-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-
+    func testAppliesAutomaticUpdatePreferenceAndPreservesItAcrossStop() {
+        let suite = "MuskometerTests-update-automatic-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
         let settings = AppSettings(defaults: defaults)
-        settings.notifyOfAvailableUpdates = false
+        let updater = MockSparkleUpdater()
+        updater.automaticallyChecksForUpdates = true
+        let coordinator = UpdateCoordinator(settings: settings, sparkleUpdater: updater)
 
-        let deliverer = MockUpdateNotificationDeliverer()
-        let releaseURL = URL(string: "https://github.com/jlgolson/muskometer/releases/tag/v0.2.0")!
-        let coordinator = makeCoordinator(
-            defaults: defaults,
-            settings: settings,
-            checkerResult: UpdateCheckResult(
-                availableVersion: "0.2.0",
-                releasePageURL: releaseURL,
-                publishedAt: nil
-            ),
-            deliverer: deliverer
-        )
-
-        coordinator.checkNow()
-        try? await Task.sleep(for: .milliseconds(200))
-
-        XCTAssertEqual(coordinator.availableUpdate?.availableVersion, "0.2.0")
-        XCTAssertTrue(deliverer.addedRequests.isEmpty)
-        XCTAssertEqual(coordinator.manualCheckSummary, "Version 0.2.0 is available.")
-    }
-
-    func testManualCheckReportsUpToDate() async {
-        let suiteName = "MuskometerTests-update-uptodate-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-
-        let settings = AppSettings(defaults: defaults)
-        let coordinator = makeCoordinator(
-            defaults: defaults,
-            settings: settings,
-            checkerResult: nil
-        )
-
-        coordinator.checkNow()
-        try? await Task.sleep(for: .milliseconds(200))
-
-        XCTAssertNil(coordinator.availableUpdate)
-        XCTAssertTrue(coordinator.manualCheckSummary?.contains("latest version") ?? false)
-        XCTAssertNotNil(coordinator.lastCheckDate)
-    }
-
-    func testNotifiesWhenEnabledAndNewerVersionFound() async {
-        let suiteName = "MuskometerTests-update-enabled-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-
-        let settings = AppSettings(defaults: defaults)
+        coordinator.start()
+        XCTAssertTrue(updater.started)
+        XCTAssertFalse(updater.automaticallyChecksForUpdates)
         settings.notifyOfAvailableUpdates = true
-
-        let deliverer = MockUpdateNotificationDeliverer()
-        let releaseURL = URL(string: "https://github.com/jlgolson/muskometer/releases/tag/v0.2.0")!
-        let coordinator = makeCoordinator(
-            defaults: defaults,
-            settings: settings,
-            checkerResult: UpdateCheckResult(
-                availableVersion: "0.2.0",
-                releasePageURL: releaseURL,
-                publishedAt: nil
-            ),
-            deliverer: deliverer
-        )
-
-        coordinator.checkNow()
-        try? await Task.sleep(for: .milliseconds(200))
-
-        XCTAssertEqual(coordinator.availableUpdate?.availableVersion, "0.2.0")
-        XCTAssertEqual(deliverer.addedRequests.count, 1)
-        XCTAssertEqual(
-            deliverer.addedRequests.first?.content.userInfo["releaseURL"] as? String,
-            releaseURL.absoluteString
-        )
+        coordinator.start()
+        XCTAssertTrue(updater.automaticallyChecksForUpdates)
+        coordinator.stop()
+        XCTAssertFalse(updater.automaticallyChecksForUpdates)
+        XCTAssertTrue(settings.notifyOfAvailableUpdates)
+        XCTAssertEqual(updater.manualChecks, 0)
     }
 
-    func testManualCheckSurfacesHTTPErrorAndClearsStaleUpdate() async {
-        let suiteName = "MuskometerTests-update-error-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-
+    func testManualCheckWorksWithoutEnablingAutomaticChecks() {
+        let suite = "MuskometerTests-update-manual-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
         let settings = AppSettings(defaults: defaults)
-        settings.notifyOfAvailableUpdates = true
+        let updater = MockSparkleUpdater()
+        let coordinator = UpdateCoordinator(settings: settings, sparkleUpdater: updater)
 
-        let releaseURL = URL(string: "https://github.com/jlgolson/muskometer/releases/tag/v0.2.0")!
-        let checker = MockUpdateChecker()
-        checker.responses = [
-            .success(UpdateCheckResult(
-                availableVersion: "0.2.0",
-                releasePageURL: releaseURL,
-                publishedAt: nil
-            )),
-            .failure(UpdateCheckError.invalidResponse(statusCode: 403))
-        ]
-
-        let coordinator = UpdateCoordinator(
-            settings: settings,
-            defaults: defaults,
-            githubChecker: checker
-        )
-
+        coordinator.start()
         coordinator.checkNow()
-        try? await Task.sleep(for: .milliseconds(200))
-        XCTAssertEqual(coordinator.availableUpdate?.availableVersion, "0.2.0")
-
-        coordinator.checkNow()
-        try? await Task.sleep(for: .milliseconds(200))
-
-        XCTAssertNil(coordinator.availableUpdate)
-        XCTAssertEqual(
-            coordinator.lastCheckError,
-            UpdateCheckError.invalidResponse(statusCode: 403).localizedDescription
-        )
+        XCTAssertEqual(updater.manualChecks, 1)
+        XCTAssertFalse(updater.automaticallyChecksForUpdates)
+        XCTAssertFalse(settings.notifyOfAvailableUpdates)
     }
 
-    func testIgnoresUntrustedReleasePageURL() async {
-        let suiteName = "MuskometerTests-update-untrusted-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-
-        let settings = AppSettings(defaults: defaults)
-        settings.notifyOfAvailableUpdates = true
-
-        let deliverer = MockUpdateNotificationDeliverer()
+    func testLegacyNotificationReleaseURLValidation() {
         let evilURL = URL(string: "https://evil.example/phish")!
-        let coordinator = makeCoordinator(
-            defaults: defaults,
-            settings: settings,
-            checkerResult: UpdateCheckResult(
-                availableVersion: "0.2.0",
-                releasePageURL: evilURL,
-                publishedAt: nil
-            ),
-            deliverer: deliverer
-        )
-
-        coordinator.checkNow()
-        try? await Task.sleep(for: .milliseconds(200))
-
-        XCTAssertEqual(coordinator.availableUpdate?.availableVersion, "0.2.0")
-        XCTAssertTrue(deliverer.addedRequests.isEmpty)
         XCTAssertFalse(AppURLs.isTrustedReleasePageURL(evilURL))
         XCTAssertFalse(
             AppURLs.isTrustedReleasePageURL(
@@ -2640,43 +2469,4 @@ private final class MockURLProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
-}
-
-private final class MockUpdateChecker: UpdateChecking, @unchecked Sendable {
-    var responses: [Result<UpdateCheckResult?, Error>] = []
-    private var callIndex = 0
-
-    convenience init(result: UpdateCheckResult?) {
-        self.init()
-        responses = [.success(result)]
-    }
-
-    func checkForUpdate(currentVersion: String) async throws -> UpdateCheckResult? {
-        guard !responses.isEmpty else { return nil }
-        let index = min(callIndex, responses.count - 1)
-        callIndex += 1
-        switch responses[index] {
-        case .success(let value):
-            return value
-        case .failure(let error):
-            throw error
-        }
-    }
-}
-
-private final class MockUpdateNotificationDeliverer: UpdateNotificationDelivering, @unchecked Sendable {
-    private let lock = NSLock()
-    private var requests: [UNNotificationRequest] = []
-
-    var addedRequests: [UNNotificationRequest] {
-        lock.lock()
-        defer { lock.unlock() }
-        return requests
-    }
-
-    func add(_ request: UNNotificationRequest) async throws {
-        lock.lock()
-        requests.append(request)
-        lock.unlock()
-    }
 }

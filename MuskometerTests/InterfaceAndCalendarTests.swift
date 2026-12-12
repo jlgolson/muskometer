@@ -363,6 +363,33 @@ final class AppSettingsLaunchAtLoginTests: XCTestCase {
         return defaults
     }
 
+    @MainActor
+    func testResetTargetsOnlyTheSelectedPersonsData() throws {
+        let suite = "ResetSelection-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let settings = AppSettings(defaults: defaults, launchAtLoginManager: MockLaunchAtLoginManager())
+        XCTAssertFalse(settings.globalCopyShortcut)
+        settings.globalCopyShortcut = true
+        XCTAssertTrue(AppSettings(defaults: defaults, launchAtLoginManager: MockLaunchAtLoginManager()).globalCopyShortcut)
+        settings.setShareCount(42, for: "TSLA")
+        let musk = settings.selectedPersonID
+        let bezos = TrackedPersonProfile.bezos
+        settings.selectPerson(id: bezos.id)
+        settings.setShareCount(17, for: "AMZN")
+        let store = IntradayGainSampleStore(defaults: defaults, marketHours: FixedMarketHours(isOpen: true))
+        store.append(personID: musk, combinedPaperGain: 10)
+        store.append(personID: bezos.id, combinedPaperGain: 20)
+        settings.resetToDefaults()
+        XCTAssertFalse(settings.globalCopyShortcut)
+        XCTAssertEqual(settings.selectedPersonID, bezos.id)
+        XCTAssertEqual(settings.shareCount(for: "AMZN"), bezos.holdingSpecs.first?.defaultShareCount)
+        XCTAssertTrue(store.persistedSamples(for: bezos.id).isEmpty)
+        settings.selectPerson(id: musk)
+        XCTAssertEqual(settings.shareCount(for: "TSLA"), 42)
+        XCTAssertEqual(store.persistedSamples(for: musk).first?.combinedPaperGain, 10)
+    }
+
     private func makeSettings(
         defaults: UserDefaults? = nil,
         manager: MockLaunchAtLoginManager = MockLaunchAtLoginManager()
@@ -434,7 +461,7 @@ final class AppSettingsLaunchAtLoginTests: XCTestCase {
     func testSuccessfulToggleClearsPreviousError() {
         let manager = MockLaunchAtLoginManager(isEnabled: false)
         var shouldFail = true
-        manager.setEnabledHandler = { enabled in
+        manager.setEnabledHandler = { [weak manager] enabled in
             if shouldFail {
                 throw NSError(
                     domain: "MuskometerTests",
@@ -442,7 +469,7 @@ final class AppSettingsLaunchAtLoginTests: XCTestCase {
                     userInfo: [NSLocalizedDescriptionKey: "registration failed"]
                 )
             }
-            manager.isEnabled = enabled
+            manager?.isEnabled = enabled
         }
         let (settings, _, _) = makeSettings(manager: manager)
 
@@ -576,9 +603,7 @@ final class AppSettingsLaunchAtLoginTests: XCTestCase {
 
         // User approved in System Settings; service is now enabled.
         manager.isEnabled = true
-        manager.setEnabledHandler = { enabled in
-            manager.isEnabled = enabled
-        }
+        manager.setEnabledHandler = nil
 
         settings.syncLaunchAtLoginFromService()
 
@@ -644,9 +669,7 @@ final class AppSettingsLaunchAtLoginTests: XCTestCase {
         let callsAfterFailure = manager.setEnabledCalls.count
 
         // Already unregistered: reset clears stale errors without another service call.
-        manager.setEnabledHandler = { enabled in
-            manager.isEnabled = enabled
-        }
+        manager.setEnabledHandler = nil
 
         settings.resetToDefaults()
 
@@ -658,7 +681,7 @@ final class AppSettingsLaunchAtLoginTests: XCTestCase {
     }
 }
 
-private final class MockLaunchAtLoginManager: LaunchAtLoginManaging {
+final class MockLaunchAtLoginManager: LaunchAtLoginManaging {
     var isEnabled: Bool
     var setEnabledHandler: ((Bool) throws -> Void)?
     private(set) var setEnabledCalls: [Bool] = []
@@ -829,7 +852,7 @@ private enum VisualChartFixture {
 private struct InterfaceProbeStock: StockPriceServiceProtocol {
     func fetchQuotes(for symbols: [String]) async throws -> [StockQuote] {
         // Controlled quote changes sum to the latest observed gain, without adding a chart sample.
-        let tslaGain = (366.32 - 367.83) * 1_123_324_786
+        let tslaGain = (366.32 - 367.83) * 699_580_882
         let spcxChange = (VisualChartFixture.gains.last! - tslaGain) / 5_116_475_230
         return symbols.map { StockQuote(symbol: $0, displayName: $0,
             currentPrice: $0 == "TSLA" ? 366.32 : 150.90,
@@ -984,12 +1007,12 @@ final class PopoverLayoutRegressionTests: XCTestCase {
         // fittingSize reports intrinsic content height instead of the window budget.
         let mainHost = NSHostingView(rootView: PopoverContentView(viewModel: vm, availableHeight: nil)
             .background(Color(nsColor: .windowBackgroundColor)))
-        let mainWindow = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 360, height: 100),
+        let mainWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 100),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
         mainWindow.isReleasedWhenClosed = false
         mainWindow.contentView = mainHost
-        // Off-screen: do not activate or steal the operator's focused desktop.
-        mainWindow.orderFrontRegardless()
+        // ScreenCaptureKit needs an on-screen surface. Keep the window behind other apps.
+        mainWindow.orderBack(nil)
         mainHost.frame = NSRect(x: 0, y: 0, width: 360, height: 100)
         await settle(mainHost)
         let fit = mainHost.fittingSize
@@ -1016,11 +1039,11 @@ final class PopoverLayoutRegressionTests: XCTestCase {
         // Settings — let onAppear clear state first, then open Settings (notification).
         let settingsHost = NSHostingView(rootView: PopoverContentView(viewModel: vm, availableHeight: 650)
             .background(Color(nsColor: .windowBackgroundColor)))
-        let settingsWindow = NSWindow(contentRect: NSRect(x: -5000, y: 0, width: 592, height: 650),
+        let settingsWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 592, height: 650),
                                       styleMask: [.borderless], backing: .buffered, defer: false)
         settingsWindow.isReleasedWhenClosed = false
         settingsWindow.contentView = settingsHost
-        settingsWindow.orderFrontRegardless()
+        settingsWindow.orderBack(nil)
         settingsHost.frame = NSRect(x: 0, y: 0, width: 592, height: 650)
         await settle(settingsHost) // onAppear sets showingSettings = false
         NotificationCenter.default.post(name: .openMuskometerSettings, object: nil)
@@ -1064,6 +1087,9 @@ final class PopoverLayoutRegressionTests: XCTestCase {
             XCTAssertLessThanOrEqual(host.fittingSize.height, height)
             let parityPrice = CurrencyFormatter.formatPrice(
                 try XCTUnwrap(vm.mergerParityPresentation).impliedTSLAPrice)
+            if height <= 700 {
+                XCTAssertFalse(scrollViews(in: host).isEmpty, "Short panels must scroll to the final cards")
+            }
             // Content-sized panels may omit ScrollView when everything fits (ViewThatFits).
             if let scroll = scrollViews(in: host).first, let document = scroll.documentView {
                 if height <= 700 {
@@ -1106,30 +1132,15 @@ final class PopoverLayoutRegressionTests: XCTestCase {
             print("LAYOUT settings available=\(height) fitting=\(host.fittingSize)")
             XCTAssertEqual(host.fittingSize.width, 592, accuracy: 0.5)
             XCTAssertLessThanOrEqual(host.fittingSize.height, height)
-            XCTAssertFalse(scrollViews(in: host).isEmpty)
             let back = try XCTUnwrap(compactControlFrames(in: host).first { $0.minY < 60 })
             XCTAssertTrue(host.bounds.contains(back), "Back must remain visible")
             let settingsImage = try await capture(host, name: "settings-\(Int(height))")
-            if height == 600 {
-                let text = try recognizedText(settingsImage, size: host.bounds.size)
-                // Menu picker shows the active section title; full Holdings copy needs a switch.
-                if let holdings = text.first(where: { $0.0 == "Holdings" }) {
-                    try click(CGPoint(x: holdings.1.midX, y: holdings.1.midY), in: host)
-                    await settle(host)
-                    let holdingsImage = try await capture(host, name: "holdings-600")
-                    let lines = try recognizedText(holdingsImage, size: host.bounds.size).map(\.0)
-                    let rendered = lines.joined(separator: " ").lowercased()
-                    XCTAssertEqual(rendered.components(separatedBy: "vested options only").count - 1, 1)
-                    XCTAssertTrue(rendered.contains("performance rsus excluded until milestones"))
-                    let attachment = XCTAttachment(string: lines.joined(separator: "\n"))
-                    attachment.name = "holdings-rendered-text.txt"
-                    attachment.lifetime = .keepAlways
-                    add(attachment)
-                } else {
-                    let joined = text.map(\.0).joined(separator: " ")
-                    XCTAssertTrue(joined.contains("General") || joined.lowercased().contains("launch"),
-                                  "Settings chrome must render; OCR=\(joined)")
-                }
+            let text = try recognizedText(settingsImage, size: host.bounds.size)
+            let visible = text.map(\.0).joined(separator: " ").lowercased()
+            XCTAssertTrue(visible.contains("disclaimer"), "Settings footer must stay visible at \(height): \(visible)")
+            if scrollViews(in: host).isEmpty {
+                XCTAssertTrue(visible.contains("launch") && visible.contains("update"),
+                              "General controls must fit without scrolling at \(height): \(visible)")
             }
             let location = host.convert(NSPoint(x: back.midX, y: back.midY), to: nil)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -1142,6 +1153,60 @@ final class PopoverLayoutRegressionTests: XCTestCase {
             XCTAssertEqual(host.fittingSize.width, 360, accuracy: 0.5, "Back must return to the main panel")
             window.close()
         }
+    }
+
+    func testAboutCoversEveryHoldingAndLinksToSEC() throws {
+        XCTAssertEqual(Set(CalculationNote.byPerson.keys), Set(TrackedPersonProfile.registry.map(\.id)))
+        for profile in TrackedPersonProfile.registry {
+            let notes = try XCTUnwrap(CalculationNote.byPerson[profile.id])
+            XCTAssertEqual(notes.map(\.symbol), profile.holdingSpecs.map(\.symbol))
+            let sources = notes.flatMap(\.sources)
+            XCTAssertTrue(sources.contains { $0.url.host == "www.sec.gov" }, profile.id)
+            for source in sources {
+                XCTAssertEqual(source.url.scheme, "https")
+                XCTAssertFalse(source.title.isEmpty)
+                if source.url.host == "www.sec.gov" {
+                    XCTAssertTrue(source.url.path.hasPrefix("/Archives/edgar/data/"))
+                } else {
+                    XCTAssertEqual(source.url.host, "www.bloomberg.com")
+                    XCTAssertEqual(profile.id, "ballmer")
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testAboutShowsSelectedPersonAndFilingAtCompactHeight() async throws {
+        let vm = try await makeVisualModel()
+        vm.settings.selectPerson(id: "page")
+        let settings = SettingsView(settings: vm.settings, viewModel: vm, availableHeight: 568, initialTab: .about)
+        let host = NSHostingView(rootView: settings.background(Color(nsColor: .windowBackgroundColor)))
+        let window = makeWindow(host, size: CGSize(width: 560, height: 568), appearance: .aqua)
+        defer { window.close() }
+        await settle(host)
+        let bitmap = try await capture(host, name: "about-600")
+        let text = try recognizedText(bitmap, size: host.bounds.size).map(\.0).joined(separator: " ").lowercased()
+        XCTAssertTrue(text.contains("how we calculate"), text)
+        XCTAssertTrue(text.contains("larry page") && text.contains("alphabet"), text)
+        XCTAssertTrue(text.contains("proxy"), text)
+        XCTAssertEqual(vm.settings.selectedPersonID, "page")
+    }
+
+    @MainActor
+    func testHoldingsExplainsIssuerSpecificAwardTreatment() async throws {
+        let vm = try await makeVisualModel()
+        let settings = SettingsView(settings: vm.settings, viewModel: vm,
+                                    availableHeight: 568, initialTab: .holdings)
+        let host = NSHostingView(rootView: settings.background(Color(nsColor: .windowBackgroundColor)))
+        let window = makeWindow(host, size: CGSize(width: 560, height: 568), appearance: .aqua)
+        defer { window.close() }
+        await settle(host)
+        let bitmap = try await capture(host, name: "holdings-600")
+        let rendered = try recognizedText(bitmap, size: host.bounds.size).map(\.0)
+            .joined(separator: " ").lowercased()
+        XCTAssertTrue(rendered.contains("tesla") && rendered.contains("unearned"), rendered)
+        XCTAssertTrue(rendered.contains("spacex") && rendered.contains("vested options"), rendered)
+        XCTAssertTrue(rendered.contains("sec"), rendered)
     }
 
     @MainActor
@@ -1400,17 +1465,7 @@ final class PopoverLayoutRegressionTests: XCTestCase {
         try? await Task.sleep(for: .milliseconds(150))
     }
 
-    @MainActor
-    private func click(_ imagePoint: CGPoint, in host: NSView) throws {
-        let window = try XCTUnwrap(host.window)
-        let point = host.isFlipped ? imagePoint : CGPoint(x: imagePoint.x, y: host.bounds.height - imagePoint.y)
-        let location = host.convert(point, to: nil)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
-                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-            window.sendEvent(event)
-        }
-    }
+
 
     @MainActor
     private func compactControlFrames(in host: NSView) -> [NSRect] {

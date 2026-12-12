@@ -7,8 +7,11 @@ cd "$ROOT"
 echo "=== 1. Swift typecheck (xcodebuild) ==="
 # Raw `swiftc -typecheck` cannot resolve SwiftPM deps (Sparkle). Use xcodebuild so
 # package resolution and the app target compile together.
-TYPECHECK_DERIVED="$ROOT/build/verify-typecheck-$$"
 mkdir -p "$ROOT/build"
+# Isolate each run and discard only the intermediates we just created.
+WORK_DIR=$(mktemp -d "$ROOT/build/verify.XXXXXXXX")
+trap 'rm -rf "$WORK_DIR"' EXIT
+TYPECHECK_DERIVED="$WORK_DIR/typecheck"
 xcodebuild build \
   -scheme Muskometer \
   -configuration Debug \
@@ -20,12 +23,24 @@ echo "PASS: typecheck"
 
 echo ""
 echo "=== 2. Unit tests (xcodebuild test) ==="
-TEST_DERIVED="$ROOT/build/verify-derived-$$"
-TEST_RESULTS="$ROOT/build/verify-results-$$.xcresult"
-mkdir -p "$ROOT/build"
+TEST_DERIVED="$WORK_DIR/tests"
+TEST_RESULTS="$WORK_DIR.xcresult"
 # Hosted UI tests own their windows and fixtures; do not start the normal app's
 # menu bar, update coordinator, or login reconciliation in the test process.
+# Give XCTest a separate sandbox and process identity so that a running
+# menu bar app and its preferences are never reused by the test host.
+cat > "$WORK_DIR/TestHost.xcconfig" <<'EOF'
+VERIFY_ID_Muskometer = org.muskometer.verify
+VERIFY_ID_MuskometerWidget = org.muskometer.verify.widget
+VERIFY_ID_MuskometerTests = org.muskometer.verify.tests
+PRODUCT_BUNDLE_IDENTIFIER = $(VERIFY_ID_$(TARGET_NAME))
+// An isolated test host must not join the live application group.
+VERIFY_ENTITLEMENTS_Muskometer = Muskometer/Muskometer.Release.entitlements
+VERIFY_ENTITLEMENTS_MuskometerWidget = MuskometerWidget/MuskometerWidget.Release.entitlements
+CODE_SIGN_ENTITLEMENTS = $(VERIFY_ENTITLEMENTS_$(TARGET_NAME))
+EOF
 xcodebuild test \
+  -xcconfig "$WORK_DIR/TestHost.xcconfig" \
   -scheme Muskometer \
   -configuration Debug \
   -derivedDataPath "$TEST_DERIVED" \
@@ -36,8 +51,19 @@ xcodebuild test \
   -quiet || {
     verify_test_status=$?
     xcrun xcresulttool get test-results summary --path "$TEST_RESULTS" || true
+    echo "Test results retained at $TEST_RESULTS"
     exit "$verify_test_status"
   }
+xcrun xcresulttool get test-results summary --path "$TEST_RESULTS" | tee "$WORK_DIR/summary.json"
+python3 - "$WORK_DIR/summary.json" "$TEST_RESULTS" <<'PY'
+import json, sys
+
+with open(sys.argv[1]) as f:
+    summary = json.load(f)
+if summary.get("passedTests", 0) <= 0 or summary.get("failedTests") != 0:
+    sys.exit(f"FAIL: expected passing tests and no failures. Test results retained at {sys.argv[2]}")
+PY
+rm -rf "$TEST_RESULTS"
 echo "PASS: unit tests"
 
 echo ""
@@ -45,41 +71,41 @@ echo "=== 3. Release build ==="
 xcodebuild build \
   -scheme Muskometer \
   -configuration Release \
+  -derivedDataPath "$TYPECHECK_DERIVED" \
   -quiet
 echo "PASS: release build"
 
 echo ""
 echo "=== 4. Entitlements on built app ==="
-# Checks the Debug test product (Xcode-signed with entitlements). package-dmg.sh
-# is a separate unsigned path (CODE_SIGNING_ALLOWED=NO) and does not embed
-# sandbox entitlements — see SECURITY.md / docs/RELEASE.md.
-APP=$(find "$TEST_DERIVED/Build/Products/Debug" -name "Muskometer.app" 2>/dev/null | head -1)
-if [[ -z "$APP" ]]; then
-  APP=$(find ~/Library/Developer/Xcode/DerivedData/Muskometer-*/Build/Products/Debug -name "Muskometer.app" 2>/dev/null | head -1)
-fi
-if [[ -z "$APP" ]]; then
-  echo "FAIL: built app not found for entitlements check"
-  exit 1
-fi
-ENTITLEMENTS=$(codesign -d --entitlements :- "$APP" 2>/dev/null || true)
-if ! echo "$ENTITLEMENTS" | grep -q "app-sandbox"; then
-  echo "FAIL: missing com.apple.security.app-sandbox entitlement"
-  exit 1
-fi
-if ! echo "$ENTITLEMENTS" | grep -q "network.client"; then
-  echo "FAIL: missing com.apple.security.network.client entitlement"
-  exit 1
-fi
-if ! echo "$ENTITLEMENTS" | grep -q "group.org.muskometer.app"; then
-  echo "FAIL: missing App Group group.org.muskometer.app entitlement"
-  exit 1
-fi
-WIDGET=$(find "$APP/Contents/PlugIns" -name "MuskometerWidget.appex" 2>/dev/null | head -1)
-if [[ -z "$WIDGET" ]]; then
-  echo "FAIL: MuskometerWidget.appex not embedded in $APP"
-  exit 1
-fi
-echo "PASS: app-sandbox + network.client + App Group + embedded widget on $APP"
+# Check the actual Release artifacts. An isolated host cannot attest to their signatures.
+APP="$TYPECHECK_DERIVED/Build/Products/Release/Muskometer.app"
+WIDGET="$APP/Contents/PlugIns/MuskometerWidget.appex"
+for product in "$APP" "$WIDGET"; do
+  codesign -d --entitlements - --xml "$product" > "$WORK_DIR/entitlements.plist"
+  for key in com.apple.security.app-sandbox com.apple.security.network.client; do
+    if [[ "$(/usr/libexec/PlistBuddy -c "Print :$key" "$WORK_DIR/entitlements.plist")" != true ]]; then
+      echo "FAIL: missing $key on $product"
+      exit 1
+    fi
+  done
+done
+# Debug App Groups require a team profile. Follow each target's Debug declaration.
+plutil -convert json -o "$WORK_DIR/project.json" Muskometer.xcodeproj/project.pbxproj
+python3 - "$WORK_DIR/project.json" <<'PY'
+import json, plistlib, sys
+
+with open(sys.argv[1]) as f:
+    objects = json.load(f)["objects"]
+targets = {obj["name"]: obj for obj in objects.values() if obj["isa"] == "PBXNativeTarget"}
+for name in ("Muskometer", "MuskometerWidget"):
+    configs = objects[targets[name]["buildConfigurationList"]]["buildConfigurations"]
+    debug = next(objects[key] for key in configs if objects[key]["name"] == "Debug")
+    with open(debug["buildSettings"]["CODE_SIGN_ENTITLEMENTS"], "rb") as f:
+        groups = plistlib.load(f).get("com.apple.security.application-groups")
+    if not isinstance(groups, list) or "group.org.muskometer.app" not in groups:
+        sys.exit(f"FAIL: missing App Group declaration on {name}")
+PY
+echo "PASS: Release app and embedded widget sandbox + network, Debug App Group declarations"
 
 echo ""
 echo "=== 5. Live Yahoo API + paper gain math ==="
@@ -94,7 +120,7 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 # Default share counts from bundled holdings (same Yahoo quote path for both).
-SHARES = {"TSLA": 1_123_324_786, "SPCX": 5_116_475_230}
+SHARES = {"TSLA": 699_580_882, "SPCX": 5_116_475_230}
 ET = ZoneInfo("America/New_York")
 
 def current_session(now):
@@ -124,7 +150,8 @@ for sym, shares in SHARES.items():
     if price is None or prev is None:
         print(f"FAIL: missing quote fields for {sym}")
         sys.exit(1)
-    gain = shares * (price - prev)
+    options = 350_000_000 if sym == "SPCX" else 0
+    gain = (shares - options) * (price - prev) + options * (max(price - 8.3998, 0) - max(prev - 8.3998, 0))
     total += gain
     print(f"{sym}: ${gain/1e9:.1f}B paper gain ({session})")
 

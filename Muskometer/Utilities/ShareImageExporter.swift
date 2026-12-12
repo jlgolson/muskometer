@@ -12,13 +12,12 @@ enum ShareImageExporter {
     ) -> [Any] {
         switch format {
         case .image:
-            guard let png = renderPNGData(
+            guard let image = renderImage(
                 snapshot: snapshot,
                 profile: profile,
                 intradaySamples: intradaySamples,
                 parity: parity
-            ),
-            let image = NSImage(data: png) else {
+            ) else {
                 return []
             }
             return [image]
@@ -33,64 +32,25 @@ enum ShareImageExporter {
         profile: TrackedPersonProfile,
         format: ShareFormat,
         intradaySamples: [GainSample] = [],
-        parity: MergerParityPresentation? = nil
+        parity: MergerParityPresentation? = nil,
+        pasteboard: NSPasteboard = .general
     ) -> Bool {
+        // Finish rendering before taking ownership of the pasteboard.
         switch format {
         case .image:
-            return copyImageToPasteboard(
-                snapshot: snapshot,
-                profile: profile,
-                intradaySamples: intradaySamples,
-                parity: parity
-            )
+            guard let image = renderImage(snapshot: snapshot, profile: profile,
+                                          intradaySamples: intradaySamples, parity: parity),
+                  image.tiffRepresentation != nil else { return false }
+            pasteboard.clearContents()
+            return pasteboard.writeObjects([image])
         case .text:
-            return copyTextToPasteboard(snapshot: snapshot, parity: parity)
+            let text = GainSummaryFormatter.format(snapshot, parity: parity)
+            pasteboard.clearContents()
+            return pasteboard.setString(text, forType: .string)
         }
     }
 
-    @MainActor
-    private static func copyImageToPasteboard(
-        snapshot: GainsSnapshot,
-        profile: TrackedPersonProfile,
-        intradaySamples: [GainSample],
-        parity: MergerParityPresentation?
-    ) -> Bool {
-        guard let image = renderImage(
-            snapshot: snapshot,
-            profile: profile,
-            intradaySamples: intradaySamples,
-            parity: parity
-        ) else {
-            return false
-        }
-
-        // Confirm the image is pasteboard-serializable before mutating the
-        // clipboard. NSPasteboard requires clearContents for exclusive image
-        // ownership; a residual empty clipboard remains if writeObjects fails
-        // after clear (uncommon once tiffRepresentation is available).
-        guard image.tiffRepresentation != nil else {
-            return false
-        }
-
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        return pasteboard.writeObjects([image])
-    }
-
-    @MainActor
-    private static func copyTextToPasteboard(
-        snapshot: GainsSnapshot,
-        parity: MergerParityPresentation?
-    ) -> Bool {
-        // Format first so we never clear the clipboard if formatting failed
-        // (formatting is pure and does not fail). NSPasteboard requires
-        // clearContents to take ownership before setString will succeed.
-        let text = GainSummaryFormatter.format(snapshot, parity: parity)
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        return pasteboard.setString(text, forType: .string)
-    }
-
+    #if DEBUG
     @MainActor
     static func renderPNGData(
         snapshot: GainsSnapshot,
@@ -115,6 +75,7 @@ enum ShareImageExporter {
 
         return png
     }
+    #endif
 
     @MainActor
     private static func renderImage(

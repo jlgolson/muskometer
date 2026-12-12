@@ -4,21 +4,23 @@ Muskometer is designed to be a **local, read-only** menu bar utility. It does no
 
 ## What stays on your Mac
 
-Preferences are stored in **UserDefaults** under the app bundle ID (`org.muskometer.app`). A mirrored catalog of each tracked person’s holdings, today’s paper P/L, and sparkline samples is also written to the **App Group** (`group.org.muskometer.app`) so Desktop widgets can show those numbers without leaving your Mac (each widget instance chooses its own person in Edit Widget):
+Local preferences and records are stored in **UserDefaults** under the app bundle ID (`org.muskometer.app`). Builds with authorized access to the **App Group** (`group.org.muskometer.app`) share one local catalog with Desktop widgets. It contains per-person holdings, chart samples and the selected person’s latest snapshot. Release builds without that access use the public holdings feed with bundled defaults as a fallback. Each widget can track its own person.
 
-- TSLA and SPCX share counts (including SEC-synced ownership defaults)
+Local data includes the following items.
+
+- One cached copy of the public holdings file and per-person share counts and overrides
 - Issuer shares outstanding for market-cap parity (company totals, separate from ownership)
 - Menu bar display mode, trend icon preference, and market-cap parity card toggle
-- Share format (copy image card vs text summary)
-- Automatic update-check preference (Sparkle; GitHub notify remains a non-Sparkle fallback in tests)
+- Share format and optional global copy shortcut (off by default)
+- Automatic update-check preference for Sparkle
 - Auto-refresh interval
 - Launch-at-login setting
-- Last SEC holdings sync timestamp
+- Last holdings sync and attempt timestamps
 - Daily-record extremes (best/worst session paper gains and related day keys)
 - Intraday sparkline samples (combined paper-gain series for the latest session, seeded from Yahoo day-chart history and extended during RTH)
 - Gain-threshold notification IDs and per-threshold state
 
-No database, no cloud sync, no third-party SDKs.
+Global copying requires Accessibility permission. When enabled, Muskometer checks keyboard events for ⇧⌘C in other apps. It does not record or transmit keystrokes. Sparkle handles app updates.
 
 ## What leaves your Mac
 
@@ -26,10 +28,12 @@ The app makes **outbound HTTPS** requests only:
 
 | Destination | Purpose |
 |-------------|---------|
-| Yahoo Finance (`query1.finance.yahoo.com`) | Live TSLA and SPCX quotes |
-| SEC EDGAR (`data.sec.gov`, `www.sec.gov`) | Public Form 4 filings (ownership) and companyfacts (issuer outstanding) |
-| Sparkle appcast (`muskometer.org`) | Optional in-app update checks when enabled (after the feed is published on Pages) |
-| GitHub Releases / release assets (`github.com`, `release-assets.githubusercontent.com`) | Optional Sparkle download enclosures; legacy GitHub Releases API notify path when Sparkle is not active |
+| Yahoo Finance (`query1.finance.yahoo.com`) | Quotes and chart history for the tickers tracked by the app or widget |
+| GitHub (`raw.githubusercontent.com`) | One public holdings file for all people. Only the scheduled publisher contacts the SEC. |
+| Sparkle appcast (`muskometer.org`) | Manual checks and optional automatic checks for updates |
+| GitHub Releases / release assets (`github.com`, `release-assets.githubusercontent.com`) | Downloads of signed releases through Sparkle |
+
+The About section works offline. Opening a filing or estimate link sends your browser to the SEC or Bloomberg.
 
 These services receive standard request metadata (IP address, TLS handshake, etc.) as any HTTPS client would. Muskometer does **not** send your name, email, Apple ID, or other personal identifiers.
 

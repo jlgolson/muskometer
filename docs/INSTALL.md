@@ -7,7 +7,7 @@
 3. Open the DMG and drag **Muskometer** into **Applications**.
 4. Eject the disk image.
 
-**Requirements:** macOS 26.0 or later, internet access (Yahoo Finance + SEC EDGAR).
+**Requirements:** macOS 26.0 or later, internet access (Yahoo Finance and GitHub).
 
 ## First launch
 
@@ -54,7 +54,7 @@ Preferences are stored in `~/Library/Preferences/` under the app bundle ID (`org
 |-------|-------------|
 | App won't open | Download the latest DMG from Releases; if macOS blocks it, right-click → **Open** once |
 | Stale or `—` label | Click **Refresh** or wait for the next auto-refresh |
-| SEC sync message | Ownership updates daily from Form 4 (partial syncs retry); issuer outstanding for the parity card is best-effort companyfacts on the same cadence |
+| Holdings sync message | Check the date and source in Settings → Holdings. Manual edits pause automatic updates for that person. If a check fails, existing counts stay in place. |
 | Wrong number overnight | Expected — outside regular hours the label reflects the last regular close |
 
 Questions or bugs? [Open an issue on GitHub](https://github.com/jlgolson/muskometer/issues) or email [info@muskometer.org](mailto:info@muskometer.org).

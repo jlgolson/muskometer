@@ -19,10 +19,7 @@ struct MuskometerApp: App {
         NSApplication.shared.setActivationPolicy(.accessory)
         LaunchAtLoginManager.reconcile(with: AppSettings.shared)
         let settings = AppSettings.shared
-        let updateCoordinator = UpdateCoordinator(
-            settings: settings,
-            sparkleUpdater: SystemSparkleUpdater.shared
-        )
+        let updateCoordinator = UpdateCoordinator(settings: settings)
         let viewModel = GainsViewModel(settings: settings, updateCoordinator: updateCoordinator)
         self.viewModel = viewModel
         updateCoordinator.start()
@@ -43,6 +40,9 @@ struct MuskometerApp: App {
             PopoverContentView(viewModel: viewModel)
         } label: {
             MenuBarLabelView(viewModel: viewModel)
+                .onChange(of: viewModel.settings.globalCopyShortcut) { _, enabled in
+                    appDelegate.configureCopyShortcut(global: enabled)
+                }
         }
         .menuBarExtraStyle(.window)
         .commands {
@@ -61,6 +61,7 @@ struct MuskometerApp: App {
                     Task { await viewModel.refresh(force: true) }
                 }
                 .keyboardShortcut("r", modifiers: .command)
+                .disabled(viewModel.isLoading)
             }
 
             CommandGroup(after: .appInfo) {
@@ -81,7 +82,7 @@ struct MuskometerApp: App {
         .handlesExternalEvents(matching: [])
 
         Window("About Muskometer", id: "about") {
-            AboutView()
+            AboutView(settings: viewModel.settings)
         }
         .windowResizability(.contentSize)
         // Widget taps use muskometer://… — without this empty match set, SwiftUI

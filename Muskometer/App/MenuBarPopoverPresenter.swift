@@ -4,6 +4,8 @@ import AppKit
 /// synthesizing a click on this process’s status-item button when needed.
 @MainActor
 enum MenuBarPopoverPresenter {
+    private static var opening = false
+
     /// Widget / custom-scheme entry point: hide About/Settings if activation revealed
     /// them, then open the menu bar popover (or no-op if the status item is missing).
     @discardableResult
@@ -14,6 +16,11 @@ enum MenuBarPopoverPresenter {
 
     @discardableResult
     static func openIfNeeded() async -> Bool {
+        // A widget can deliver both an open URL and a reopen event. Never
+        // toggle the button twice while SwiftUI is still presenting the panel.
+        guard !opening else { return PopoverVisibility.isVisible }
+        opening = true
+        defer { opening = false }
         NSApp.activate(ignoringOtherApps: true)
         if PopoverVisibility.isVisible { return true }
 

@@ -95,8 +95,9 @@ struct GainSparklineContent: View {
             }
             .frame(height: height)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibilityLabel)
-            .accessibilityHint(scrubEnabled ? "Pointer over the chart to inspect gain at that time." : "")
+            .accessibilityLabel("Intraday paper gain or loss")
+            .accessibilityValue(accessibilityValue)
+            .modifier(ChartInteraction(samples: samples, enabled: scrubEnabled, selection: $scrubbedSample))
             .onDisappear { scrubbedSample = nil }
         }
     }
@@ -119,10 +120,53 @@ struct GainSparklineContent: View {
             }
     }
 
-    private var accessibilityLabel: String {
-        guard let last = samples.last?.combinedPaperGain else { return "Intraday gain sparkline" }
-        let side = last >= 0 ? "above" : "below"
-        return "Intraday gain sparkline, \(side) breakeven, current \(CurrencyFormatter.formatCurrency(last))"
+    private var accessibilityValue: String {
+        guard let point = scrubbedSample ?? samples.last else { return "" }
+        let time = point.timestamp.formatted(date: .abbreviated, time: .shortened)
+        return "\(CurrencyFormatter.formatCurrency(point.combinedPaperGain)), \(time)"
+    }
+}
+
+private struct ChartInteraction: ViewModifier {
+    let samples: [GainSample]
+    let enabled: Bool
+    @Binding var selection: GainSample?
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .focusable()
+                .focused($focused)
+                .onKeyPress(.leftArrow) { step(-1) }
+                .onKeyPress(.rightArrow) { step(1) }
+                .onKeyPress(.escape) {
+                    guard selection != nil else { return .ignored }
+                    selection = nil
+                    return .handled
+                }
+                .onChange(of: focused) { _, focused in
+                    if !focused { selection = nil }
+                }
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: _ = step(1)
+                    case .decrement: _ = step(-1)
+                    @unknown default: break
+                    }
+                }
+                .accessibilityAction(named: "Show latest value") { selection = nil }
+        } else {
+            content
+        }
+    }
+
+    private func step(_ offset: Int) -> KeyPress.Result {
+        guard !samples.isEmpty else { return .ignored }
+        let index = selection.flatMap { samples.firstIndex(of: $0) } ?? samples.count - 1
+        let next = max(0, index + offset)
+        selection = next < samples.count ? samples[next] : nil
+        return .handled
     }
 }
 
@@ -280,7 +324,7 @@ struct SparklineLayout {
     let size: CGSize
 
     init(samples: [GainSample], size: CGSize) {
-        let gains = samples.map(\.combinedPaperGain)
+        let gains = samples.lazy.map(\.combinedPaperGain)
         let rawMin = gains.min() ?? 0
         let rawMax = gains.max() ?? 0
         let midpoint = rawMin + (rawMax - rawMin) / 2

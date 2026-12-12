@@ -3,7 +3,9 @@ import AppKit
 
 struct PopoverContentView: View {
     @Bindable var viewModel: GainsViewModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showingSettings = false
+    @State private var initialSettingsTab: SettingsTab = .general
     @State private var didCopyShare = false
     @State private var copyFeedbackTask: Task<Void, Never>?
     /// Sparkline scrub selection; nil means show the live end-of-series Today values.
@@ -15,9 +17,6 @@ struct PopoverContentView: View {
         min(900, availableHeight ?? max(1, (NSScreen.main?.visibleFrame.height ?? 932) - 32))
     }
 
-    /// Layout tests pass an explicit budget; production MenuBarExtra hugs content.
-    private var usesTestHeightBudget: Bool { availableHeight != nil }
-
     var body: some View {
         Group {
             if showingSettings {
@@ -27,20 +26,14 @@ struct PopoverContentView: View {
             }
         }
         .padding(16)
-        .frame(
-            width: showingSettings ? 592 : 360,
-            // Production main panel: height nil (pre-8567801) so content hugs —
-            // do NOT also apply maxHeight or NSHostingView expands to the cap and
-            // leaves empty scroller chrome. Tests keep an explicit budget.
-            height: showingSettings
-                ? min(650, panelHeight)
-                : (usesTestHeightBudget ? panelHeight : nil),
-            alignment: .topLeading
-        )
+        .frame(width: showingSettings ? 592 : 360)
+        .frame(maxHeight: panelHeight, alignment: .top)
+        .fixedSize(horizontal: false, vertical: true)
         .onAppear {
             PopoverVisibility.isVisible = true
             viewModel.freezeMenuBarLabelForOpenPopover()
             showingSettings = false
+            initialSettingsTab = .general
         }
         .onDisappear {
             PopoverVisibility.isVisible = false
@@ -64,28 +57,23 @@ struct PopoverContentView: View {
     private var mainPanel: some View {
         VStack(alignment: .leading, spacing: 16) {
             header
-            if usesTestHeightBudget {
-                // Layout tests pass an explicit height and expect a scroll document.
+            ViewThatFits(in: .vertical) {
+                content.fixedSize(horizontal: false, vertical: true)
                 ScrollView(.vertical) {
-                    content
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    content.frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .accessibilityIdentifier("popover-content")
-            } else {
-                // Production MenuBarExtra (pre-8567801): hug content — no ScrollView,
-                // so no scrollbar when the panel fits on screen.
-                content
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("popover-content")
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("popover-content")
             footer
         }
     }
 
     private var settingsPanel: some View {
         SettingsView(settings: viewModel.settings, viewModel: viewModel,
-                     availableHeight: min(650, panelHeight) - 32) {
+                     availableHeight: min(650, panelHeight) - 32, initialTab: initialSettingsTab) {
             showingSettings = false
+            initialSettingsTab = .general
         }
     }
 
@@ -169,6 +157,19 @@ struct PopoverContentView: View {
         // No GlassEffectContainer — morphing content cards into one glass group
         // kills card-vs-chrome contrast. Opaque elevated cards stack in a VStack.
         VStack(alignment: .leading, spacing: 10) {
+            if viewModel.hasStaleData {
+                Label {
+                    Text("Stale quotes from \(snapshot.lastUpdated.formatted(date: .abbreviated, time: .shortened)). Refresh to retry.")
+                        .font(.caption.weight(.semibold))
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                }
+                .accessibilityElement(children: .combine)
+                if let error = viewModel.errorMessage {
+                    Text(error).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+
             ownershipCard(snapshot)
             combinedCard(snapshot)
 
@@ -176,7 +177,7 @@ struct PopoverContentView: View {
                 DailyRecordsCardView(
                     bestRecord: viewModel.dailyRecordsSnapshot.bestRecord,
                     worstRecord: viewModel.dailyRecordsSnapshot.worstRecord,
-                    animateValues: true
+                    animateValues: !reduceMotion
                 )
             }
 
@@ -184,7 +185,7 @@ struct PopoverContentView: View {
                 StockRowView(
                     holding: holding,
                     possessiveName: viewModel.settings.selectedProfile.possessiveName,
-                    animateValues: true
+                    animateValues: !reduceMotion
                 )
             }
 
@@ -194,31 +195,8 @@ struct PopoverContentView: View {
                let presentation = viewModel.mergerParityPresentation {
                 MergerParityCardView(
                     presentation: presentation,
-                    animateValues: true
+                    animateValues: !reduceMotion
                 )
-            }
-
-            if viewModel.hasStaleData {
-                Label {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Showing last good quotes")
-                            .font(.caption.weight(.semibold))
-                        Text("Updated \(snapshot.lastUpdated.formatted(date: .omitted, time: .shortened)). Refresh to retry.")
-                            .font(.caption2)
-                    }
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                }
-                .foregroundStyle(.orange)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("Stale data")
-                .accessibilityValue("Showing last good quotes from \(snapshot.lastUpdated.formatted(date: .omitted, time: .shortened))")
-            }
-
-            if let error = viewModel.errorMessage {
-                Text(error)
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
             }
         }
     }
@@ -234,7 +212,7 @@ struct PopoverContentView: View {
                     .font(.system(size: 22, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText())
-                    .animation(.smooth(duration: 0.25), value: snapshot.combinedMarketValue)
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: snapshot.combinedMarketValue)
                     .accessibilityLabel("\(viewModel.settings.selectedProfile.possessiveName) ownership market value")
                     .accessibilityValue(CurrencyFormatter.formatMarketValue(snapshot.combinedMarketValue))
 
@@ -257,8 +235,10 @@ struct PopoverContentView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            MilestoneCelebrationOverlay(milestone: viewModel.activeMilestone) {
-                viewModel.clearActiveMilestone()
+            if let milestone = viewModel.activeMilestone {
+                MilestoneCelebrationOverlay(milestone: milestone) {
+                    viewModel.clearActiveMilestone()
+                }
             }
         }
         .padding(12)
@@ -274,7 +254,7 @@ struct PopoverContentView: View {
         // Scrub updates must be instant — numericText + 0.25s smooth blurs a fast drag.
         // Keep a short settle animation only when returning to the live end-of-series value.
         let isScrubbing = scrubbedSample != nil
-        let valueAnimation: Animation? = isScrubbing ? nil : .smooth(duration: 0.12)
+        let valueAnimation: Animation? = isScrubbing || reduceMotion ? nil : .smooth(duration: 0.12)
         let statusLabel = scrubbedSample.map {
             MarketStatusFormatter.asOfCloseLabel(closeDate: $0.timestamp)
         } ?? (viewModel.marketStatusLabel ?? "Market closed")
@@ -371,8 +351,6 @@ struct PopoverContentView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Same material as other cards (controlBackgroundColor @ MuskometerGlass.cardFillOpacity).
-        // Accent wash was dropped in 45ae289 (solid blue in MenuBarExtra).
         .muskometerGlassCard()
     }
 
@@ -396,6 +374,7 @@ struct PopoverContentView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .keyboardShortcut("r", modifiers: .command)
+                .disabled(viewModel.isLoading)
 
                 Button("Settings…") {
                     NSApp.activate(ignoringOtherApps: true)
@@ -433,9 +412,18 @@ struct PopoverContentView: View {
                 Spacer(minLength: 0)
             }
 
-            Text("Quotes: Yahoo Finance · Holdings: SEC EDGAR")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+            HStack(spacing: 6) {
+                Text("Yahoo Finance quotes · Estimated holdings")
+                    .foregroundStyle(.secondary)
+                Button("About") {
+                    initialSettingsTab = .about
+                    showingSettings = true
+                }
+                .buttonStyle(.link)
+                .accessibilityLabel("About Muskometer")
+                .accessibilityHint("View how holdings are calculated and open SEC filings.")
+            }
+            .font(.caption2)
         }
     }
 

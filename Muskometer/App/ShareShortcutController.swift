@@ -6,7 +6,7 @@ enum ShareShortcutMatcher {
         charactersIgnoringModifiers: String?
     ) -> Bool {
         let flags = modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard flags.contains(.command), flags.contains(.shift) else { return false }
+        guard flags.intersection([.command, .shift, .option, .control]) == [.command, .shift] else { return false }
         return charactersIgnoringModifiers?.lowercased() == "c"
     }
 }
@@ -45,28 +45,30 @@ final class ShareShortcutController {
         self.handler = handler
     }
 
-    func start() {
+    func start(global: Bool) {
         stop()
 
-        // Global monitors cannot consume events; they only observe.
-        // Match before hopping to MainActor so every keystroke doesn't spawn a Task.
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let modifierFlags = event.modifierFlags
-            let charactersIgnoringModifiers = event.charactersIgnoringModifiers
-            guard ShareShortcutMatcher.matches(
-                modifierFlags: modifierFlags,
-                charactersIgnoringModifiers: charactersIgnoringModifiers
-            ) else { return }
-            Task { @MainActor in
-                self?.handle(
+        if global {
+            // Global monitors cannot consume events; they only observe.
+            // Match before hopping to MainActor so every keystroke doesn't spawn a Task.
+            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard !event.isARepeat else { return }
+                let modifierFlags = event.modifierFlags
+                let charactersIgnoringModifiers = event.charactersIgnoringModifiers
+                guard ShareShortcutMatcher.matches(
                     modifierFlags: modifierFlags,
                     charactersIgnoringModifiers: charactersIgnoringModifiers
-                )
+                ) else { return }
+                Task { @MainActor [weak self] in
+                    guard let self, self.globalMonitor != nil else { return }
+                    self.fire()
+                }
             }
         }
 
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.matchesShortcut(event) else { return event }
+            guard !event.isARepeat else { return nil }
             let result = self.fire()
             return Self.shouldConsumeEvent(result) ? nil : event
         }
@@ -91,17 +93,6 @@ final class ShareShortcutController {
         if let localMonitor {
             NSEvent.removeMonitor(localMonitor)
         }
-    }
-
-    private func handle(
-        modifierFlags: NSEvent.ModifierFlags,
-        charactersIgnoringModifiers: String?
-    ) {
-        guard ShareShortcutMatcher.matches(
-            modifierFlags: modifierFlags,
-            charactersIgnoringModifiers: charactersIgnoringModifiers
-        ) else { return }
-        _ = fire()
     }
 
     private func matchesShortcut(_ event: NSEvent) -> Bool {

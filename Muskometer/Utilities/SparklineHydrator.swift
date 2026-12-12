@@ -3,9 +3,9 @@ import Foundation
 /// Builds combined paper-gain sparkline samples from per-symbol intraday closes.
 enum SparklineHydrator {
     /// `paperGain_t = Σ shareCount_i × (price_i,t − previousClose_i)`.
-    /// Timestamps are unioned with forward-filled prices so multi-ticker people (Elon) stay aligned.
+    /// Timestamps are unioned with forward-filled prices so multi-ticker positions stay aligned.
     static func combinedSamples(
-        holdings: [(symbol: String, shareCount: Int64)],
+        holdings: [HoldingValuation],
         seriesBySymbol: [String: IntradayPriceSeries]
     ) -> [GainSample] {
         guard !holdings.isEmpty else { return [] }
@@ -47,7 +47,7 @@ enum SparklineHydrator {
             var combined = 0.0
             for holding in holdings {
                 let previousClose = seriesBySymbol[holding.symbol]!.previousClose
-                combined += Double(holding.shareCount) * (lastPrice[holding.symbol]! - previousClose)
+                combined += holding.gain(from: previousClose, to: lastPrice[holding.symbol]!)
             }
             samples.append(GainSample(timestamp: timestamp, combinedPaperGain: combined))
         }

@@ -7,7 +7,7 @@ enum NotificationAuthorization {
         "Notifications are disabled for Muskometer. Enable them in System Settings → Notifications → Muskometer."
 
     static let updateOpenActionID = "OPEN_RELEASE"
-    /// Keep in sync with `UpdateCoordinator.notificationCategoryID`.
+    /// Continue handling release notifications delivered by older versions.
     static let updateCategoryID = "org.muskometer.app.update-available"
 
     static let gainThresholdCategoryID = "org.muskometer.app.gain-threshold"

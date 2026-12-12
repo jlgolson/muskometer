@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 enum MuskometerNetworking {
     /// Ephemeral session — no disk/memory `URLCache` for Yahoo/SEC/GitHub payloads.

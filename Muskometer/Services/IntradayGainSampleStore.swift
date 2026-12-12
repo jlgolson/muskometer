@@ -73,10 +73,52 @@ final class IntradayGainSampleStore {
         return samples
     }
 
+    func clear(for personID: String) {
+        Self.resetPersistedState(for: personID, defaults: defaults)
+        if activePersonID == personID {
+            activePersonID = nil
+            samples = []
+        }
+    }
+
     /// Clears the in-memory person cache and reloads samples from `UserDefaults`.
     func reloadFromDefaults(for personID: String) {
         activePersonID = nil
         loadStateIfNeeded(for: personID)
+    }
+
+    /// Reading other widget profiles must not evict the active in-memory chart.
+    func persistedSamples(for personID: String) -> [GainSample] {
+        Self.migrateLegacyIfNeeded(defaults: defaults, personID: personID)
+        return Self.loadState(from: defaults, personID: personID)?.samples ?? []
+    }
+
+    /// History can arrive after live quotes. Keep the denser local observations
+    /// and never let yesterday's delayed response roll back today's chart.
+    @discardableResult
+    func mergeHistory(_ history: [GainSample], for personID: String) -> Bool {
+        guard let newest = history.last else { return false }
+        loadStateIfNeeded(for: personID)
+        let dayKey = Self.dayKey(for: newest.timestamp, calendar: calendar)
+        if let last = samples.last, last.timestamp > newest.timestamp, dayKey != currentDayKey {
+            return false
+        }
+        var byTime: [Date: GainSample] = [:]
+        for var point in history.suffix(Self.maxSampleCount)
+            where calendar.isDate(point.timestamp, inSameDayAs: newest.timestamp) {
+            point.fromHistory = true
+            byTime[point.timestamp] = point
+        }
+        if dayKey == currentDayKey {
+            // Corrected Yahoo bars replace previous bars, never a live quote.
+            for point in samples where point.fromHistory != true || byTime[point.timestamp] == nil {
+                byTime[point.timestamp] = point
+            }
+        }
+        let merged = Array(byTime.values.sorted { $0.timestamp < $1.timestamp }.suffix(Self.maxSampleCount))
+        guard merged != samples else { return false }
+        replaceSamples(merged, personID: personID, dayKey: dayKey)
+        return true
     }
 
     /// Replaces today's sparkline series (e.g. Yahoo day-chart hydration) and persists it.
@@ -123,17 +165,22 @@ final class IntradayGainSampleStore {
 
     private static func loadState(from defaults: UserDefaults, personID: String) -> StoredState? {
         guard let data = defaults.data(forKey: storageKey(personID: personID)) else { return nil }
-        return try? JSONDecoder().decode(StoredState.self, from: data)
+        guard var state = try? JSONDecoder().decode(StoredState.self, from: data) else {
+            defaults.removeObject(forKey: storageKey(personID: personID))
+            return nil
+        }
+        if state.samples.count > maxSampleCount {
+            state.samples = Array(state.samples.suffix(maxSampleCount))
+            defaults.set(try? JSONEncoder().encode(state), forKey: storageKey(personID: personID))
+        }
+        return state
     }
 
     private static func migrateLegacyIfNeeded(defaults: UserDefaults, personID: String) {
         guard personID == TrackedPersonProfile.musk.id else { return }
         let key = storageKey(personID: personID)
-        guard defaults.data(forKey: key) == nil,
-              let legacyData = defaults.data(forKey: legacyStorageKey) else {
-            return
-        }
-        defaults.set(legacyData, forKey: key)
+        guard let legacyData = defaults.data(forKey: legacyStorageKey) else { return }
+        if defaults.data(forKey: key) == nil { defaults.set(legacyData, forKey: key) }
         defaults.removeObject(forKey: legacyStorageKey)
     }
 

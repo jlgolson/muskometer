@@ -23,16 +23,50 @@ struct WidgetPersonPayload: Codable, Equatable, Sendable {
     var snapshot: WidgetSnapshotPayload?
     /// Full-density intraday samples (Yahoo 5m / live appends), capped like the menu bar store (400).
     var sparklineSamples: [GainSample]
+    var manualHoldings: Bool? = nil
+    var holdingsCheckedAt: Int64? = nil
+    var ownershipBasis: Int? = HoldingsFeed.currentVersion
+
+    mutating func updateHoldings(from entry: HoldingsFeed.Position?) {
+        guard manualHoldings != true else { return }
+        let profile = TrackedPersonProfile.profile(for: personID)
+        if ownershipBasis != HoldingsFeed.currentVersion,
+           let old = profile.priorInclusiveShares, holdings.first?.shareCount == old {
+            holdings = profile.widgetDefaults
+            holdingsCheckedAt = nil
+            snapshot = nil
+            sparklineSamples = []
+        }
+        ownershipBasis = HoldingsFeed.currentVersion
+        if let entry {
+            guard entry.checkedAt > (holdingsCheckedAt ?? 0) else { return }
+            holdingsCheckedAt = entry.checkedAt
+        }
+        var revised = holdings
+        for index in revised.indices {
+            let symbol = revised[index].symbol
+            if let count = entry?.shares[symbol] {
+                revised[index].shareCount = count
+                revised[index].optionCount = entry?.optionShares?[symbol] ?? 0
+            } else if manualHoldings == nil, personID == "musk" {
+                // An old App Group catalog can outlive the gross award policy.
+                let count = revised[index].shareCount
+                revised[index].shareCount = symbol == "TSLA" ? TSLAHoldings.migrateStoredShareCount(count)
+                    : SPCXHoldings.migrateStoredShareCount(count)
+            }
+        }
+        guard revised != holdings else { return }
+        holdings = revised
+        snapshot = nil
+        sparklineSamples = []
+    }
 
     static let placeholder = WidgetPersonPayload(
         personID: "musk",
         displayName: "Elon Musk",
         possessiveName: "Elon's",
         tagline: "What's Elon up to today?",
-        holdings: [
-            WidgetHoldingSpec(symbol: "TSLA", displayName: "Tesla", shareCount: 1_123_324_786),
-            WidgetHoldingSpec(symbol: "SPCX", displayName: "SpaceX", shareCount: 5_116_475_230)
-        ],
+        holdings: TrackedPersonProfile.musk.widgetDefaults,
         snapshot: WidgetSnapshotPayload(
             combinedPaperGain: 1_200_000_000,
             combinedPercentChange: 1.8,
@@ -66,6 +100,15 @@ struct WidgetHoldingSpec: Codable, Equatable, Sendable {
     var symbol: String
     var displayName: String
     var shareCount: Int64
+    var optionCount: Int64? = nil
+}
+
+extension TrackedPersonProfile {
+    var widgetDefaults: [WidgetHoldingSpec] {
+        holdingSpecs.map {
+            WidgetHoldingSpec(symbol: $0.symbol, displayName: $0.displayName, shareCount: $0.defaultShareCount, optionCount: $0.defaultOptionCount)
+        }
+    }
 }
 
 struct WidgetHoldingLine: Codable, Equatable, Sendable {
@@ -84,7 +127,7 @@ struct WidgetSnapshotPayload: Codable, Equatable, Sendable {
     var lines: [WidgetHoldingLine]
 }
 
-/// Legacy single-person payload (pre catalog). Migrated on first load.
+/// Legacy single-person payload, retired after the app publishes a file.
 struct WidgetSharedPayload: Codable, Equatable, Sendable {
     var personID: String
     var displayName: String
@@ -103,20 +146,24 @@ enum WidgetBridge {
     /// so macOS treats pre–AppIntent / pre-density Desktop instances as obsolete
     /// (those still showed “Open Muskometer for today’s chart” with no Edit Widget).
     static let kind = "MuskometerTodayWidget.person"
-    /// Legacy StaticConfiguration kind — reloaded so stale timelines clear after upgrade.
-    static let legacyKind = "MuskometerTodayWidget"
     /// Match `IntradayGainSampleStore.maxSampleCount` — never downsample below the menu bar.
     static let maxSparklineSamples = 400
 
-    static func loadCatalog(defaults: UserDefaults = AppGroup.sharedDefaults) -> WidgetCatalog {
-        if let data = AppGroup.readCatalogData() ?? defaults.data(forKey: catalogKey),
-           let catalog = try? JSONDecoder().decode(WidgetCatalog.self, from: data) {
-            return catalog
+    static func loadCatalog(group: AppGroup? = AppGroup.shared) -> WidgetCatalog {
+        guard let group else { return .empty }
+        let decoder = JSONDecoder()
+        let file = (try? Data(contentsOf: group.catalogURL)).flatMap {
+            try? decoder.decode(WidgetCatalog.self, from: $0)
         }
-        // Legacy single-person payload (UserDefaults-only, pre file catalog).
-        if let data = defaults.data(forKey: legacyPayloadKey)
-            ?? AppGroup.sharedDefaults.data(forKey: legacyPayloadKey),
-           let legacy = try? JSONDecoder().decode(WidgetSharedPayload.self, from: data) {
+        // Older builds could fall back to suite-only writes while a stale file still existed.
+        if let data = group.legacyDefaults?.data(forKey: catalogKey),
+           let previous = try? decoder.decode(WidgetCatalog.self, from: data) {
+            if let file, file.publishedAt >= previous.publishedAt { return file }
+            return previous
+        }
+        if let file { return file }
+        if let data = group.legacyDefaults?.data(forKey: legacyPayloadKey),
+           let legacy = try? decoder.decode(WidgetSharedPayload.self, from: data) {
             let person = WidgetPersonPayload(
                 personID: legacy.personID,
                 displayName: legacy.displayName,
@@ -137,20 +184,31 @@ enum WidgetBridge {
 
     static func personPayload(
         id: String,
-        defaults: UserDefaults = AppGroup.sharedDefaults
+        expectedSymbols: Set<String>,
+        group: AppGroup? = AppGroup.shared
     ) -> WidgetPersonPayload? {
-        loadCatalog(defaults: defaults).people[id]
-    }
-
-    static func saveCatalog(_ catalog: WidgetCatalog, defaults: UserDefaults = AppGroup.sharedDefaults) {
-        guard let data = try? JSONEncoder().encode(catalog) else { return }
-        // Prefer the App Group container file (survives when suite Preferences stay empty).
-        if AppGroup.writeCatalogData(data) {
-            return
+        // A decodable catalog can still contain another person's holdings or duplicate
+        // tickers. The chart requires exactly one entry per configured symbol.
+        guard var person = loadCatalog(group: group).people[id], person.personID == id,
+              !expectedSymbols.isEmpty, person.holdings.count == expectedSymbols.count,
+              Set(person.holdings.map(\.symbol)) == expectedSymbols,
+              person.holdings.allSatisfy({ $0.shareCount >= 0 && (0...$0.shareCount).contains($0.optionCount ?? 0) }) else { return nil }
+        if person.ownershipBasis != HoldingsFeed.currentVersion {
+            let profile = TrackedPersonProfile.profile(for: id)
+            for index in person.holdings.indices {
+                let holding = person.holdings[index]
+                guard let spec = profile.holdingSpecs.first(where: { $0.symbol == holding.symbol }),
+                      spec.defaultOptionCount > 0 else { continue }
+                person.holdings[index].optionCount = holding.shareCount == spec.defaultShareCount ? spec.defaultOptionCount : 0
+                person.snapshot = nil
+                person.sparklineSamples = []
+            }
         }
-        // Test hosts / unsigned builds: fall back to the injected defaults suite.
-        defaults.set(data, forKey: catalogKey)
-        defaults.removeObject(forKey: legacyPayloadKey)
+        if let snapshot = person.snapshot,
+           snapshot.lines.count != expectedSymbols.count || Set(snapshot.lines.map(\.symbol)) != expectedSymbols {
+            person.snapshot = nil
+        }
+        return person
     }
 
     /// Publishes every tracked person (holdings + full sparkline) so each widget instance can pick independently.
@@ -158,12 +216,24 @@ enum WidgetBridge {
     static func publishCatalog(
         people: [WidgetPersonPayload],
         menuletPersonID: String,
-        defaults: UserDefaults = AppGroup.sharedDefaults,
+        invalidatingSnapshotsFor invalidatedIDs: Set<String> = [],
+        group: AppGroup? = AppGroup.shared,
         reloadTimelines: Bool = true
     ) -> Bool {
+        guard let group else { return false }
+        // Startup and person switches can publish before the first quote arrives.
+        // A saved total is useful offline only for the same person and exact holdings.
+        let previous = loadCatalog(group: group).people
         var map: [String: WidgetPersonPayload] = [:]
         for var person in people {
-            person.sparklineSamples = Array(person.sparklineSamples.suffix(maxSparklineSamples))
+            if person.snapshot == nil, !invalidatedIDs.contains(person.personID),
+               let saved = previous[person.personID], saved.personID == person.personID,
+               saved.holdings == person.holdings {
+                person.snapshot = saved.snapshot
+            }
+            if person.sparklineSamples.count > maxSparklineSamples {
+                person.sparklineSamples = Array(person.sparklineSamples.suffix(maxSparklineSamples))
+            }
             map[person.personID] = person
         }
         let catalog = WidgetCatalog(
@@ -171,48 +241,29 @@ enum WidgetBridge {
             menuletPersonID: menuletPersonID,
             publishedAt: .now
         )
-        saveCatalog(catalog, defaults: defaults)
-        let published = AppGroup.catalogFileURL.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
-            || defaults.data(forKey: catalogKey) != nil
+        guard let data = try? JSONEncoder().encode(catalog),
+              group.writeCatalogData(data) else { return false }
 
-        guard reloadTimelines else { return published }
-        #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadTimelines(ofKind: kind)
-        WidgetCenter.shared.reloadTimelines(ofKind: legacyKind)
-        #endif
-        return published
-    }
-
-    /// Keeps samples for the current Eastern trading day (or the snapshot’s day when that is today).
-    static func todaysSparklineSamples(
-        from samples: [GainSample],
-        now: Date = .now,
-        snapshot: WidgetSnapshotPayload? = nil
-    ) -> [GainSample] {
-        guard !samples.isEmpty else { return [] }
-        let calendar = easternCalendar()
-        let today = dayKey(for: now, calendar: calendar)
-        let matchingToday = samples.filter { dayKey(for: $0.timestamp, calendar: calendar) == today }
-        if !matchingToday.isEmpty {
-            return Array(matchingToday.suffix(maxSparklineSamples))
+        // A failed write must leave both the last usable catalog and its migration path intact.
+        if let defaults = group.legacyDefaults {
+            for key in [catalogKey, legacyPayloadKey] where defaults.object(forKey: key) != nil {
+                defaults.removeObject(forKey: key)
+            }
         }
-
-        guard let snapshot else { return [] }
-        let snapDay = dayKey(for: snapshot.lastUpdated, calendar: calendar)
-        guard snapDay == today else { return [] }
-        return Array(
-            samples
-                .filter { dayKey(for: $0.timestamp, calendar: calendar) == snapDay }
-                .suffix(maxSparklineSamples)
-        )
+        #if canImport(WidgetKit)
+        if reloadTimelines {
+            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        }
+        #endif
+        return true
     }
 
-    static func dayKey(for date: Date, calendar: Calendar = easternCalendar()) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+    static func todaysSparklineSamples(from samples: [GainSample], now: Date = .now) -> [GainSample] {
+        guard !samples.isEmpty, let day = easternCalendar().dateInterval(of: .day, for: now) else {
+            return []
+        }
+        return Array(samples.filter { $0.timestamp >= day.start && $0.timestamp < day.end }
+            .suffix(maxSparklineSamples))
     }
 
     static func easternCalendar() -> Calendar {
@@ -236,16 +287,19 @@ enum WidgetBridge {
 
         for holding in holdings {
             guard let quote = quoteBySymbol[holding.symbol] else { return nil }
-            let gain = quote.paperGain(shareCount: holding.shareCount)
+            let valuation = HoldingValuation(symbol: holding.symbol, shareCount: holding.shareCount,
+                                             optionCount: holding.optionCount ?? 0)
+            let gain = valuation.gain(from: quote.previousClose, to: quote.currentPrice)
+            let prior = valuation.value(at: quote.previousClose)
             combinedGain += gain
-            priorCloseValue += Double(holding.shareCount) * quote.previousClose
-            marketValue += Double(holding.shareCount) * quote.currentPrice
+            priorCloseValue += prior
+            marketValue += valuation.value(at: quote.currentPrice)
             lines.append(
                 WidgetHoldingLine(
                     symbol: holding.symbol,
                     displayName: holding.displayName,
                     paperGain: gain,
-                    percentChange: quote.percentChange
+                    percentChange: prior > 0 ? gain / prior * 100 : 0
                 )
             )
         }
@@ -273,7 +327,7 @@ enum WidgetBridge {
                     symbol: $0.symbol,
                     displayName: $0.displayName,
                     paperGain: $0.paperGain,
-                    percentChange: $0.quote.percentChange
+                    percentChange: $0.percentChange
                 )
             }
         )

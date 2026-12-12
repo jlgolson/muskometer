@@ -132,7 +132,7 @@ struct ShareCardView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(holding.symbol)
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    Text("\(CurrencyFormatter.formatShareCount(holding.shareCount)) shares")
+                    Text("\(CurrencyFormatter.formatShareCount(holding.shareCount)) \(holding.optionCount > 0 ? "shares + options" : "shares")")
                         .font(.system(size: 11, weight: .medium, design: .rounded))
                         .foregroundStyle(muted)
                 }
@@ -143,10 +143,10 @@ struct ShareCardView: View {
                     Text(CurrencyFormatter.formatPrice(holding.quote.currentPrice))
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                    Text(CurrencyFormatter.formatPercent(holding.quote.percentChange))
+                    Text(CurrencyFormatter.formatPercent(holding.percentChange))
                         .font(.system(size: 11, weight: .medium, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(gainColor(for: holding.quote.percentChange))
+                        .foregroundStyle(gainColor(for: holding.percentChange))
                 }
             }
 

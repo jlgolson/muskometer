@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationXML)
+import FoundationXML
+#endif
 
 /// Identity is independent of formatting and includes option terms to avoid combining grants.
 struct OwnershipBucket: Hashable {
@@ -38,6 +41,8 @@ struct OwnershipDocument {
     let originalSubmissionDate: String?
     let observations: [OwnershipObservation]
     let hasUnresolvedRelevantRows: Bool
+    let awardDisclosures: Set<String>
+    let hasPotentialAwardTransaction: Bool
 }
 
 /// Exact nonnegative integers: no floating-point rounding, truncation, or trapping conversion.
@@ -102,19 +107,37 @@ struct Form4OwnershipParser {
         return [document.symbol: total]
     }
 
-    func observations(strict: Bool = true) -> OwnershipDocument? {
+    func observations(strict: Bool = true, for profile: TrackedPersonProfile? = nil) -> OwnershipDocument? {
         guard let root = OwnershipXML.read(data), root.name == "ownershipDocument",
               let rawSymbol = root.child("issuer")?.child("issuerTradingSymbol")?.textValue,
               !rawSymbol.isEmpty else { return nil }
         let symbol = rawSymbol.uppercased()
+        if let profile {
+            // Tickers alone cannot establish the issuer or whose balances the
+            // rows describe. Joint filings need explicit attribution rules.
+            let issuer = (root.child("issuer")?.child("issuerCik")?.textValue).flatMap(UInt64.init)
+            let expected = profile.holdingSpecs.first { $0.symbol == symbol }
+            if let expected {
+                let owners = root.children.filter { $0.name == "reportingOwner" }
+                guard let issuer, issuer == expected.issuerCIKPadded.flatMap(UInt64.init),
+                      owners.count == 1,
+                      let owner = owners.first?.child("reportingOwnerId")?.child("rptOwnerCik")?.textValue,
+                      UInt64(owner) == UInt64(profile.secCIKPadded) else { return nil }
+            } else if let issuer, profile.holdingSpecs.contains(where: { $0.issuerCIKPadded.flatMap(UInt64.init) == issuer }) {
+                // A tracked issuer changed its ticker. Do not silently ignore it.
+                return nil
+            }
+        }
         guard ["TSLA", "SPCX"].contains(symbol) else {
-            return OwnershipDocument(symbol: symbol, documentType: nil, originalSubmissionDate: nil, observations: [], hasUnresolvedRelevantRows: false)
+            return OwnershipDocument(symbol: symbol, documentType: nil, originalSubmissionDate: nil, observations: [],
+                                     hasUnresolvedRelevantRows: false, awardDisclosures: [], hasPotentialAwardTransaction: false)
         }
         let originalRaw = root.child("dateOfOriginalSubmission")?.textValue
         let original = OwnershipNumber.date(originalRaw)
         var unresolved = originalRaw != nil && original == nil
         var result: [OwnershipObservation] = []
         var hasOwnershipRows = false
+        var hasPotentialAwardTransaction = false
         var order = 0
         for tableName in ["nonDerivativeTable", "derivativeTable"] {
             guard let table = root.child(tableName) else { continue }
@@ -127,6 +150,12 @@ struct Form4OwnershipParser {
                 let direction = row.child("ownershipNature")?.child("directOrIndirectOwnership")?.value?.uppercased()
                 // TSLA counts Form 4 common stock (direct + trust/indirect). Skip derivatives only.
                 if symbol == "TSLA", tableName == "derivativeTable" { continue }
+                // Rule 16b-3 acquisitions and dispositions can grant or cancel
+                // restricted shares even without an explanatory footnote.
+                if let code = row.child("transactionCoding")?.child("transactionCode")?.textValue.uppercased(),
+                   code == "A" || code == "D" {
+                    hasPotentialAwardTransaction = true
+                }
                 let title = OwnershipBucket.normalized(row.child("securityTitle")?.value ?? (strict ? "" : "Common Stock"))
                 let nature = row.child("ownershipNature")?.child("natureOfOwnership")?.value ?? ""
                 let recognized = symbol == "TSLA" ? title == "common stock" : [
@@ -160,9 +189,19 @@ struct Form4OwnershipParser {
                 result.append(OwnershipObservation(bucket: bucket, quantity: quantity, effectiveDate: date, rowKind: row.name, rowOrder: order))
             }
         }
+        // Keep disclosures for comparison to the verified filing. Never turn
+        // narrative numbers into balances or infer an earned tranche from prose.
+        var notes = root.child("footnotes")?.children.map(\.textValue) ?? []
+        if let remarks = root.child("remarks")?.textValue { notes.append(remarks) }
+        let terms = ["performance", "award", "tranche", "unearned", "unvested", "restricted stock",
+                     "restricted shares", "milestone", "forfeit", "stock split"]
+        let disclosures = notes.map(OwnershipBucket.normalized).filter { note in
+            terms.contains { note.contains($0) }
+        }
         // Empty tables do not prove unchanged ownership. Count rows before intentionally ignoring TSLA derivatives.
         return OwnershipDocument(symbol: symbol, documentType: root.child("documentType")?.textValue,
-                                 originalSubmissionDate: original, observations: result, hasUnresolvedRelevantRows: unresolved || !hasOwnershipRows)
+                                 originalSubmissionDate: original, observations: result, hasUnresolvedRelevantRows: unresolved || !hasOwnershipRows,
+                                 awardDisclosures: Set(disclosures), hasPotentialAwardTransaction: hasPotentialAwardTransaction)
     }
 }
 

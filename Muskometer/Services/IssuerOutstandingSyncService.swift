@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 
 /// Best-effort fetch of issuer shares outstanding from SEC companyfacts (for market-cap parity).
 /// Orthogonal to Form 4 ownership: failures never throw out of `fetchOutstanding`.

@@ -6,13 +6,24 @@ struct HoldingGain: Identifiable, Equatable, Sendable {
     let displayName: String
     let shareCount: Int64
     let quote: StockQuote
+    var optionCount: Int64 = 0
+
+    private var valuation: HoldingValuation {
+        HoldingValuation(symbol: symbol, shareCount: shareCount, optionCount: optionCount)
+    }
+
+    var priorCloseValue: Double { valuation.value(at: quote.previousClose) }
+
+    var percentChange: Double {
+        priorCloseValue > 0 ? paperGain / priorCloseValue * 100 : 0
+    }
 
     var paperGain: Double {
-        quote.paperGain(shareCount: shareCount)
+        valuation.gain(from: quote.previousClose, to: quote.currentPrice)
     }
 
     var marketValue: Double {
-        Double(shareCount) * quote.currentPrice
+        valuation.value(at: quote.currentPrice)
     }
 }
 
@@ -38,7 +49,7 @@ struct GainsSnapshot: Equatable, Sendable {
     }
 
     var priorCloseValue: Double {
-        holdings.reduce(0) { $0 + Double($1.shareCount) * $1.quote.previousClose }
+        holdings.reduce(0) { $0 + $1.priorCloseValue }
     }
 
     var combinedPercentChange: Double {

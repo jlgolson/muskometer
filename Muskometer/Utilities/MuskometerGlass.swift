@@ -1,34 +1,25 @@
 import SwiftUI
 
-/// Shared card surfaces for Muskometer popover and Settings.
-///
-/// Card fill: `controlBackgroundColor` at **0.80** opacity — same material as
-/// v0.1.5 (0.55) but darker/less transparent per Jordan. Not ultra-clear Liquid
-/// Glass, not a fully opaque ShareCardView fill.
+/// Shared card surfaces for the popover and Settings.
 enum MuskometerGlass {
     static let cardCornerRadius: CGFloat = 12
     static let compactCornerRadius: CGFloat = 10
-    /// Spacing between stacked cards.
-    static let containerSpacing: CGFloat = 14
+}
 
-    /// Card fill opacity (v0.1.5 was 0.55; raised for stronger card-vs-chrome separation).
-    static let cardFillOpacity: CGFloat = 0.80
+private struct CardBackground: View {
+    let cornerRadius: CGFloat
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
-    static var cardFill: Color {
-        Color(nsColor: .controlBackgroundColor).opacity(cardFillOpacity)
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(Color(nsColor: .controlBackgroundColor)
+                .opacity(reduceTransparency || contrast == .increased ? 1 : 0.8))
     }
 }
 
 extension View {
-    /// v0.1.5-style translucent elevated card.
-    /// `tint` replaces the default fill when a card needs a distinct wash.
-    func muskometerGlassCard(
-        cornerRadius: CGFloat = MuskometerGlass.cardCornerRadius,
-        tint: Color? = nil
-    ) -> some View {
-        background {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(tint ?? MuskometerGlass.cardFill)
-        }
+    func muskometerGlassCard(cornerRadius: CGFloat = MuskometerGlass.cardCornerRadius) -> some View {
+        background { CardBackground(cornerRadius: cornerRadius) }
     }
 }

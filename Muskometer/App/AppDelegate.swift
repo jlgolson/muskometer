@@ -12,13 +12,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Keep delegate for foreground presentation / update tap handling.
         // Authorization is requested only when the user enables a feature that
-        // needs notifications (gain thresholds or update notify).
+        // needs notifications (gain thresholds or closing summaries).
         UNUserNotificationCenter.current().delegate = self
         NotificationAuthorization.registerCategories()
 
         if let handler = Self.shareShortcutHandler {
             let controller = ShareShortcutController(handler: handler)
-            controller.start()
+            controller.start(global: AppSettings.shared.globalCopyShortcut)
             shareShortcutController = controller
         }
 
@@ -27,6 +27,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             cycleController.start()
             menuBarDisplayModeCycleController = cycleController
         }
+    }
+
+    @MainActor
+    func configureCopyShortcut(global: Bool) {
+        shareShortcutController?.start(global: global)
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

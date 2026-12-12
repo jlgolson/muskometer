@@ -1,0 +1,74 @@
+name: Update public holdings
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/holdings.yml'
+      - 'scripts/*holdings.py'
+      - 'scripts/CheckSEC.swift'
+      - 'scripts/check-sec.sh'
+      - 'Muskometer/Models/TrackedPersonProfile.swift'
+      - 'Muskometer/Services/*.swift'
+      - 'Muskometer/Utilities/*.swift'
+  schedule:
+    - cron: "37 4 * * 2-6" # After US evening filing cutoff, Monday through Friday.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check holdings without publishing
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test filing rules
+        run: python3 -B -m unittest discover -s scripts -p 'test_*holdings.py'
+      - name: Generate and validate all profiles against live SEC filings
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        run: bash scripts/check-sec.sh --generate "$RUNNER_TEMP/holdings.json"
+
+  update:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    concurrency: holdings-data
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test filing rules
+        run: python3 -B -m unittest discover -s scripts -p 'test_*holdings.py'
+      - name: Update validated snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref=refs/heads/holdings-data
+          parent=()
+          previous=()
+          remote=$(git ls-remote --heads origin "$ref")
+          if [[ -n "$remote" ]]; then
+            git fetch --no-tags --depth=1 origin "$ref"
+            parent=(-p "$(git rev-parse FETCH_HEAD)")
+            git show FETCH_HEAD:holdings.json > "$RUNNER_TEMP/last.json"
+            previous=(--previous "$RUNNER_TEMP/last.json")
+          fi
+
+          file="$RUNNER_TEMP/holdings.json"
+          status=0
+          bash scripts/check-sec.sh --generate "$file" "${previous[@]}" || status=$?
+          # A partial refresh can only reuse previously validated records.
+          if [[ "$status" != 0 && "$status" != 2 ]]; then exit "$status"; fi
+          test -s "$file"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          blob=$(git hash-object -w "$file")
+          tree=$(printf '100644 blob %s\tholdings.json\n' "$blob" | git mktree)
+          commit=$(git commit-tree "$tree" "${parent[@]}" -m "Refresh public holdings")
+          git push origin "$commit:$ref"
+          exit "$status"

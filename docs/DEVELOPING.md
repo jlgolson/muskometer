@@ -43,7 +43,7 @@ This runs:
 1. **Debug build / typecheck** — `xcodebuild` (needed for Sparkle SPM)
 2. **Unit tests** — `xcodebuild test` on macOS
 3. **Release build** — sanity compile
-4. **Entitlements check** — **fails** if the built `.app` is missing sandbox or `network.client`
+4. **Entitlements check** — verifies sandbox and outbound network access on the Release app and embedded widget, plus the Debug App Group declarations
 5. **Live Yahoo API** — public endpoint + bundled-count paper-gain math (local default)
 6. **Marketing HTML** — rejects removed product surfaces
 
@@ -75,7 +75,7 @@ Tests live in `MuskometerTests/`:
 - `InterfaceAndCalendarTests.swift`: real hosted popover constraints, mock login-service status, holidays, and early closes.
 - `RefreshLifecycleTests.swift`: controlled services/clock/sleeper for refresh ordering, closing recovery, stale timestamps, bounded requests, and stop/deallocation.
 
-Run one app test host at a time and quit any existing Muskometer instance first. The review-fixes execution uses its shared launch guard to serialize all tests/probes and disable parallel test hosts. Notification and login tests use boundary mocks; they do not send real alerts or change login items. `refresh()` returning completes its admitted quote work, but does not guarantee gain-alert or day-close delivery completion. An incomplete quote batch can start pending day-close delivery without returning a summary handle for `refresh()` to await. Callers and tests asserting delivery effects must await the actual controlled delivery boundary.
+The verify script runs one inert XCTest host with a separate bundle identifier and the Release sandbox entitlements. It cleans its temporary build directories on exit and retains the result bundle if XCTest fails. Direct Xcode tests use the normal app identifier, so quit any running Muskometer instance first when testing that way. The review-fixes execution uses its shared launch guard to serialize all tests/probes and disable parallel test hosts. Notification and login tests use boundary mocks; they do not send real alerts or change login items. `refresh()` returning completes its admitted quote work, but does not guarantee gain-alert or day-close delivery completion. An incomplete quote batch can start pending day-close delivery without returning a summary handle for `refresh()` to await. Callers and tests asserting delivery effects must await the actual controlled delivery boundary.
 
 The split preserved the 248 baseline test identifiers and bodies before behavior fixes. Only reviewed bug assertions changed subsequently. The [validation record](marshal/plans/2026-09-10-review-fixes/reviews/task-6-validation/README.md) maps all twelve findings to regressions and records the final test count, baseline audit, exact source hashes, and public/hosted evidence. Public checks are point-in-time results. Standalone hosted captures validate layout and controls; without the asset catalog they do not establish color fidelity.
 
@@ -88,7 +88,7 @@ muskometer/
 │   ├── ViewModels/       # GainsViewModel (@Observable)
 │   ├── Views/            # Menu bar label, popover, settings
 │   ├── Models/           # StockQuote, GainsSnapshot, holdings
-│   ├── Services/         # Yahoo Finance, Form 4 + companyfacts SEC, market hours
+│   ├── Services/         # Yahoo Finance, shared holdings feed, EDGAR publisher logic, market hours
 │   ├── Utilities/        # Formatters, AppSettings, holdings/outstanding, parity, WidgetBridge
 │   └── Resources/        # Assets, Info.plist, entitlements
 ├── MuskometerWidget/     # WidgetKit extension (small / medium / large)
@@ -178,10 +178,10 @@ Public releases use **`./scripts/release.sh`** (Developer ID + notarization + Sp
 
 - `com.apple.security.app-sandbox` — enabled
 - `com.apple.security.application-groups` — `group.org.muskometer.app` (menu bar ↔ WidgetKit catalog; **must** be on the provisioning profile, not only in the entitlements plist)
-- `com.apple.security.network.client` — outbound HTTPS (Yahoo, SEC, Sparkle feed/enclosures)
+- `com.apple.security.network.client` — outbound HTTPS (Yahoo, GitHub, Sparkle feed/enclosures)
 - `com.apple.security.temporary-exception.mach-lookup.global-name` — Sparkle installer XPC (`*-spks` / `*-spki`) on the app target only
 
-No Keychain access entitlement. Widget catalog prefers `widget-catalog.json` in the App Group container (UserDefaults suite mirrored when the group is authorized).
+No Keychain access entitlement. WidgetKit reads a single atomic `widget-catalog.json` in the App Group container. A successful publication retires older suite copies. Release builds without group access skip publication.
 
 ## Useful commands
 

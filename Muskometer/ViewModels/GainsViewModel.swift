@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 
@@ -12,7 +13,7 @@ final class GainsViewModel {
 
     private(set) var isSyncingHoldings = false
     private(set) var holdingsSyncMessage: String?
-    /// Ephemeral popover toast when Form 4 sync changes ownership counts.
+    /// Ephemeral popover toast when the holdings feed changes ownership counts.
     private(set) var holdingsOwnershipChangeMessage: String?
 
     private(set) var dailyRecordsSnapshot = DailyRecordTracker.Snapshot(
@@ -35,7 +36,7 @@ final class GainsViewModel {
     let updateCoordinator: UpdateCoordinator
 
     private let stockService: any StockPriceServiceProtocol
-    private let holdingsSyncServiceFactory: (TrackedPersonProfile) -> any HoldingsSyncServiceProtocol
+    private let holdingsSyncServiceFactory: ((TrackedPersonProfile) -> any HoldingsSyncServiceProtocol)?
     private let outstandingSyncServiceFactory: () -> any IssuerOutstandingSyncServiceProtocol
     private let marketHours: any MarketHoursServiceProtocol
     private let dailyRecordTracker: DailyRecordTracker
@@ -45,6 +46,7 @@ final class GainsViewModel {
     private let netWorthMilestoneTracker: NetWorthMilestoneTracker
     private var refreshTask: Task<Void, Never>?
     private var refreshGeneration = 0
+    private var pendingInitialRefresh = false
     private struct ClosingRecovery {
         let generation: Int
         var windowElapsed = false
@@ -63,16 +65,18 @@ final class GainsViewModel {
     private static let maximumPhysicalRequests = 2
     private var quoteTasks: [Int: Task<Task<Void, Never>?, Never>] = [:]
     private var summaryTasks: [UUID: Task<Void, Never>] = [:]
+    private var summaryWaitingForCapacity = false
     private let sleeper: @Sendable (TimeInterval) async throws -> Void
     private var hasStarted = false
     private var lastSideEffectPersonID: String?
+    private var invalidatedWidgetSnapshots: Set<String> = []
     private let dateProvider: () -> Date
 
     init(
         settings: AppSettings = .shared,
         stockService: any StockPriceServiceProtocol = YahooFinanceStockPriceService(),
-        holdingsSyncServiceFactory: @escaping (TrackedPersonProfile) -> any HoldingsSyncServiceProtocol = { SECHoldingsSyncService(profile: $0) },
-        outstandingSyncServiceFactory: @escaping () -> any IssuerOutstandingSyncServiceProtocol = { IssuerOutstandingSyncService() },
+        holdingsSyncServiceFactory: ((TrackedPersonProfile) -> any HoldingsSyncServiceProtocol)? = nil,
+        outstandingSyncServiceFactory: @escaping () -> any IssuerOutstandingSyncServiceProtocol = { PublishedOutstandingService() },
         marketHours: any MarketHoursServiceProtocol = MarketHoursService(),
         dailyRecordTracker: DailyRecordTracker? = nil,
         gainThresholdNotificationService: GainThresholdNotificationService? = nil,
@@ -118,8 +122,8 @@ final class GainsViewModel {
         var sessionClose = currentRegularClose()
         var closeWindowStarted = false
         var closeWindowFinished = false
-        beginHoldingsSync(force: false)
-        beginRefresh(force: false)
+        beginHoldingsSync(force: false, onStart: true)
+        pendingInitialRefresh = beginRefresh(force: false) == nil && !isLoading
         refreshTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard self?.lifecycle == token else { return }
@@ -239,10 +243,11 @@ final class GainsViewModel {
         refreshTask?.cancel()
         refreshTask = nil
         sparklineHydrationTask?.cancel()
-        sparklineHydrationTask = nil
+        pendingInitialRefresh = false
         holdingsTasks.values.forEach { $0.cancel() }
         holdingsToken = nil
         quoteTasks.values.forEach { $0.cancel() }
+        summaryWaitingForCapacity = false
         summaryTasks.values.forEach { $0.cancel() }
         isLoading = false
         isSyncingHoldings = false
@@ -283,6 +288,7 @@ final class GainsViewModel {
     private func beginRefresh(force: Bool, quotesCompleted: (() -> Void)? = nil) -> Task<Task<Void, Never>?, Never>? {
         if isLoading, !force { return nil }
         guard quoteTasks.count < Self.maximumPhysicalRequests else { return nil }
+        pendingInitialRefresh = false
         refreshGeneration += 1
         let generation = refreshGeneration, token = lifecycle
         let personID = settings.selectedPersonID
@@ -326,6 +332,9 @@ final class GainsViewModel {
         // Even a superseded transport releases capacity for the current lifecycle's
         // obligation. stop/reset clears that obligation before any old tail resumes.
         admitPendingClosingRefreshIfPossible()
+        // Rapid switches can fill both slots before the latest person starts.
+        // Off market, the next scheduled attempt might be days away.
+        if pendingInitialRefresh { beginRefresh(force: false) }
     }
 
     private func acceptQuotes(_ quotes: [StockQuote], generation: Int, token: UUID, personID: String) -> GainsSnapshot? {
@@ -337,7 +346,7 @@ final class GainsViewModel {
         let gains = holdings.compactMap { holding -> HoldingGain? in
             guard let quote = quoteBySymbol[holding.symbol] else { return nil }
             return HoldingGain(id: holding.id, symbol: holding.symbol, displayName: holding.displayName,
-                               shareCount: holding.shareCount, quote: quote)
+                               shareCount: holding.shareCount, quote: quote, optionCount: holding.optionCount)
         }
         guard gains.count == holdings.count else {
             errorMessage = "Incomplete quote data received."
@@ -379,10 +388,14 @@ final class GainsViewModel {
     }
 
     @discardableResult
-    private func beginHoldingsSync(force: Bool) -> Task<Void, Never>? {
-        // Verified Form 4 reconstruction is Elon/TSLA+SPCX today; other people use seeded defaults.
-        guard settings.selectedProfile.supportsSECForm4Reconstruction else { return nil }
-        guard !isSyncingHoldings, force || settings.needsHoldingsSync,
+    private func beginHoldingsSync(force: Bool, onStart: Bool = false) -> Task<Void, Never>? {
+        #if MUSKOMETER_TEST_HOST
+        guard holdingsSyncServiceFactory != nil else { return nil }
+        #endif
+        // The shared document can advance while a different person is selected.
+        // Re-read it on start/switch. The store enforces one daily network attempt.
+        let readSharedFile = onStart && holdingsSyncServiceFactory == nil && !settings.hasManualHoldings
+        guard !isSyncingHoldings, force || readSharedFile || settings.needsHoldingsSync,
               holdingsTasks.count < Self.maximumPhysicalRequests else { return nil }
         let token = UUID(), epoch = lifecycle
         holdingsToken = token
@@ -390,7 +403,8 @@ final class GainsViewModel {
         holdingsSyncMessage = nil
         holdingsOwnershipChangeMessage = nil
         let profile = settings.selectedProfile
-        let service = holdingsSyncServiceFactory(profile)
+        let originalHoldings = settings.holdings
+        let service = holdingsSyncServiceFactory?(profile) ?? PublishedHoldingsService(profile: profile, force: force)
         let outstanding = outstandingSyncServiceFactory()
         let task = Task { [weak self] in
             defer { self?.finishHoldingsTask(token: token, epoch: epoch) }
@@ -398,7 +412,7 @@ final class GainsViewModel {
             do {
                 let result = try await service.syncHoldings()
                 guard !Task.isCancelled else { return }
-                let refresh = self?.acceptHoldings(result, profile: profile, token: token, epoch: epoch)
+                let refresh = self?.acceptHoldings(result, profile: profile, original: originalHoldings, token: token, epoch: epoch)
                 if let refresh { for await _ in refresh {} }
             } catch {
                 guard !Task.isCancelled, self?.holdingsToken == token, self?.lifecycle == epoch else { return }
@@ -409,9 +423,8 @@ final class GainsViewModel {
             let facts = await outstanding.fetchOutstanding(for: profile.holdingSpecs)
             guard !Task.isCancelled, self?.holdingsToken == token, self?.lifecycle == epoch,
                   self?.settings.selectedPersonID == profile.id else { return }
-            for (symbol, fact) in facts where fact.shares > 0 {
-                self?.settings.setSharesOutstanding(fact.shares, for: symbol,
-                    provenance: .companyfacts(periodEnd: fact.periodEnd, filed: fact.filed))
+            for (symbol, fact) in facts {
+                self?.settings.applyOutstandingFact(fact, for: symbol)
             }
         }
         holdingsTasks[token] = task
@@ -420,25 +433,48 @@ final class GainsViewModel {
 
     private func finishHoldingsTask(token: UUID, epoch: UUID) {
         holdingsTasks.removeValue(forKey: token)
-        guard lifecycle == epoch, holdingsToken == token else { return }
+        // Two cancelled requests may still have occupied both slots at restart.
+        // Recheck the current person's eligibility when a stale request returns.
+        guard lifecycle == epoch else {
+            if hasStarted { beginHoldingsSync(force: false, onStart: true) }
+            return
+        }
+        guard holdingsToken == token else { return }
         holdingsToken = nil
         isSyncingHoldings = false
     }
 
-    private func acceptHoldings(_ result: HoldingsSyncResult, profile: TrackedPersonProfile, token: UUID, epoch: UUID) -> AsyncStream<Void>? {
+    private func acceptHoldings(_ result: HoldingsSyncResult, profile: TrackedPersonProfile, original: [PortfolioHolding], token: UUID, epoch: UUID) -> AsyncStream<Void>? {
         guard lifecycle == epoch, holdingsToken == token, settings.selectedPersonID == profile.id else { return nil }
+        // Apply the whole filing or none of it. An older request must not
+        // overwrite a manual edit made while the feed was loading.
+        guard settings.holdings == original else {
+            settings.recordHoldingsSyncAttempt()
+            holdingsSyncMessage = "Kept your edits because holdings changed during the SEC check. Sync again to replace them."
+            return nil
+        }
         let symbols = profile.expectedSymbols
-        let prior = Dictionary(uniqueKeysWithValues: symbols.map { ($0, settings.shareCount(for: $0)) })
+        let prior = Dictionary(uniqueKeysWithValues: original.map { ($0.symbol, $0.shareCount) })
         if settings.applyHoldingsSync(result) {
-            holdingsSyncMessage = "Holdings updated from SEC (\(symbols.sorted().joined(separator: ", ")))."
+            holdingsSyncMessage = "Holdings synced (\(symbols.sorted().joined(separator: ", ")))."
             let current = Dictionary(uniqueKeysWithValues: symbols.map { ($0, settings.shareCount(for: $0)) })
             holdingsOwnershipChangeMessage = Self.ownershipChangeToast(prior: prior, current: current)
             // A changed accepted result has one refresh owner, including during the initial fetch.
-            return prior != current ? beginScheduledRefresh(force: true) : nil
+            guard original != settings.holdings else {
+                // Replacing an override can restore automatic widget updates
+                // even when the actual number of shares is unchanged.
+                publishWidgetBridge()
+                return nil
+            }
+            holdingsDidChange()
+            return beginScheduledRefresh(force: true)
         }
-        let found = result.sharesBySymbol.keys.filter { symbols.contains($0) }.sorted()
-        holdingsSyncMessage = found.isEmpty ? "SEC sync incomplete — will retry later."
-            : "SEC sync incomplete — will retry later (\(found.joined(separator: ", ")) found)."
+        let missing = symbols.subtracting(result.sharesBySymbol.keys).sorted().joined(separator: ", ")
+        guard !missing.isEmpty else {
+            holdingsSyncMessage = "Couldn’t verify this update. Previous counts kept."
+            return nil
+        }
+        holdingsSyncMessage = "Couldn’t verify \(missing) from SEC filings. Previous counts kept. Review the filings if this repeats."
         return nil
     }
 
@@ -482,13 +518,38 @@ final class GainsViewModel {
         let previous = settings.selectedPersonID
         settings.selectPerson(id: id)
         guard settings.selectedPersonID != previous else { return }
+        resetSelectedPersonDisplay(afterReset: false)
+    }
+
+    /// A reset or switch invalidates the last quote totals before the next
+    /// publication. If the network is offline they must not remain shareable.
+    func resetSelectedPersonDisplay(afterReset: Bool = true) {
+        if afterReset { invalidatedWidgetSnapshots.insert(settings.selectedPersonID) }
         snapshot = nil
         hasStaleData = false
         errorMessage = nil
         holdingsSyncMessage = nil
         holdingsOwnershipChangeMessage = nil
         reloadPersistedDisplayState()
+    }
+
+    /// Reprice cached quotes without presenting them as a new observation.
+    /// Historical gain samples have no per-symbol prices to recalculate from.
+    func holdingsDidChange() {
+        let personID = settings.selectedPersonID
+        intradayGainSampleStore.clear(for: personID)
+        intradaySamples = []
+        if let previous = snapshot {
+            let holdings = previous.holdings.map {
+                HoldingGain(id: $0.id, symbol: $0.symbol, displayName: $0.displayName,
+                            shareCount: settings.shareCount(for: $0.symbol), quote: $0.quote,
+                            optionCount: settings.optionCount(for: $0.symbol, personID: personID))
+            }
+            snapshot = GainsSnapshot(holdings: holdings, lastUpdated: previous.lastUpdated,
+                                     tradingSession: previous.tradingSession)
+        }
         publishWidgetBridge()
+        if hasStarted { beginSparklineHydration() }
     }
 
     /// Outstanding provenance line for the parity card (“TSLA … · SPCX …”).
@@ -514,11 +575,21 @@ final class GainsViewModel {
             )
         case .splitPercent:
             return Self.formatSplitMenuBarTitle(
-                snapshot.holdings.map { CurrencyFormatter.formatPercent($0.quote.percentChange) }
+                snapshot.holdings.map { CurrencyFormatter.formatPercent($0.percentChange) }
             )
         case .totalWorth:
             return CurrencyFormatter.formatMarketValue(snapshot.combinedMarketValue)
         }
+    }
+
+    var menuBarAccessibilityValue: String {
+        let name = settings.selectedProfile.displayName
+        guard let snapshot else { return isLoading ? "\(name), loading" : "\(name), quotes unavailable" }
+        var value = "\(name), \(settings.menuBarDisplayMode.label), \(menuBarTitle)"
+        if hasStaleData {
+            value += ", stale quotes, updated \(snapshot.lastUpdated.formatted(date: .abbreviated, time: .shortened))"
+        }
+        return value
     }
 
     var gainColor: GainColor {
@@ -583,11 +654,11 @@ final class GainsViewModel {
         }
         for holding in snapshot.holdings {
             let gain = CurrencyFormatter.formatCurrency(holding.paperGain)
-            let percent = CurrencyFormatter.formatPercent(holding.quote.percentChange)
+            let percent = CurrencyFormatter.formatPercent(holding.percentChange)
             lines.append("\(holding.symbol): \(gain) (\(percent))")
         }
         lines.append("Combined: \(CurrencyFormatter.formatCurrency(snapshot.combinedPaperGain))")
-        lines.append("Updated \(snapshot.lastUpdated.formatted(date: .omitted, time: .shortened))")
+        lines.append("Updated \(snapshot.lastUpdated.formatted(date: .abbreviated, time: .shortened))")
         if hasStaleData {
             lines.append("Stale — last good quotes; open Muskometer and Refresh")
         }
@@ -606,7 +677,7 @@ final class GainsViewModel {
         return snapshot.tradingSession == .closed
     }
 
-    func copyShareToPasteboard() -> Bool {
+    func copyShareToPasteboard(_ pasteboard: NSPasteboard = .general) -> Bool {
         guard let snapshot else { return false }
 
         let parity = shareParityPresentation
@@ -615,7 +686,8 @@ final class GainsViewModel {
             profile: settings.selectedProfile,
             format: settings.shareFormat,
             intradaySamples: intradaySamples,
-            parity: parity
+            parity: parity,
+            pasteboard: pasteboard
         )
     }
 
@@ -649,6 +721,7 @@ final class GainsViewModel {
         stop()
         defer { if restart { start() } }
         let personID = settings.selectedPersonID
+        notificationAuthorizationMessage = nil
         enabledNotificationThresholdIDs = gainThresholdNotificationService.enabledThresholdIDs(for: personID)
         intradayGainSampleStore.reloadFromDefaults(for: personID)
         intradaySamples = intradayGainSampleStore.loadSamples(for: personID)
@@ -663,32 +736,20 @@ final class GainsViewModel {
         var ids = gainThresholdNotificationService.enabledThresholdIDs(for: settings.selectedPersonID)
         if enabled {
             ids.insert(thresholdID)
-            Task { @MainActor in
-                let granted = await NotificationAuthorization.requestIfNeeded()
-                // Clear any prior denied hint when permission is granted.
-                notificationAuthorizationMessage = granted ? nil : NotificationAuthorization.deniedHint
-            }
         } else {
             ids.remove(thresholdID)
-            // Clear denied-authorization hint only when no thresholds remain enabled.
-            // If others stay on and auth is still denied, keep the existing hint.
-            if ids.isEmpty {
-                notificationAuthorizationMessage = nil
-            }
         }
         gainThresholdNotificationService.setEnabledThresholdIDs(ids, for: settings.selectedPersonID)
         enabledNotificationThresholdIDs = ids
+        if enabled || ids.isEmpty && !settings.notifyDayCloseSummary {
+            refreshNotificationAuthorizationMessageIfNeeded()
+        }
     }
 
     func setNotifyDayCloseSummaryEnabled(_ enabled: Bool) {
         settings.notifyDayCloseSummary = enabled
-        if enabled {
-            Task { @MainActor in
-                let granted = await NotificationAuthorization.requestIfNeeded()
-                notificationAuthorizationMessage = granted ? nil : NotificationAuthorization.deniedHint
-            }
-        } else if enabledNotificationThresholdIDs.isEmpty {
-            notificationAuthorizationMessage = nil
+        if enabled || enabledNotificationThresholdIDs.isEmpty {
+            refreshNotificationAuthorizationMessageIfNeeded()
         }
     }
 
@@ -699,8 +760,10 @@ final class GainsViewModel {
             notificationAuthorizationMessage = nil
             return
         }
-        Task { @MainActor in
+        let epoch = lifecycle
+        Task { @MainActor [weak self] in
             let granted = await NotificationAuthorization.requestIfNeeded()
+            guard let self, self.lifecycle == epoch else { return }
             // Thresholds may have been cleared while awaiting auth status.
             guard !enabledNotificationThresholdIDs.isEmpty || settings.notifyDayCloseSummary else {
                 notificationAuthorizationMessage = nil
@@ -757,12 +820,13 @@ final class GainsViewModel {
     /// Mirrors every tracked person (holdings + sparkline) into the App Group for WidgetKit.
     /// Widgets pick a person per instance; the menu bar selection stays independent.
     private func publishWidgetBridge() {
+        guard AppGroup.containerURL != nil else { return }
         let selectedID = settings.selectedPersonID
         let selectedSamples = intradaySamples
         let people: [WidgetPersonPayload] = TrackedPersonProfile.registry.map { profile in
             let samples = profile.id == selectedID
                 ? selectedSamples
-                : intradayGainSampleStore.loadSamples(for: profile.id)
+                : intradayGainSampleStore.persistedSamples(for: profile.id)
             let personSnapshot: WidgetSnapshotPayload? = {
                 guard profile.id == selectedID, let snapshot else { return nil }
                 return WidgetBridge.snapshotPayload(from: snapshot)
@@ -776,16 +840,20 @@ final class GainsViewModel {
                     WidgetHoldingSpec(
                         symbol: $0.symbol,
                         displayName: $0.displayName,
-                        shareCount: $0.shareCount
+                        shareCount: $0.shareCount, optionCount: $0.optionCount
                     )
                 },
                 snapshot: personSnapshot,
-                sparklineSamples: samples
+                sparklineSamples: samples,
+                manualHoldings: settings.usesManualHoldings(for: profile.id),
+                holdingsCheckedAt: settings.holdingsCheckedAt(for: profile.id),
+                ownershipBasis: HoldingsFeed.currentVersion
             )
         }
-        // loadSamples for other people swaps the store’s in-memory person — restore selection.
-        intradayGainSampleStore.reloadFromDefaults(for: selectedID)
-        WidgetBridge.publishCatalog(people: people, menuletPersonID: selectedID)
+        if WidgetBridge.publishCatalog(people: people, menuletPersonID: selectedID,
+                                       invalidatingSnapshotsFor: invalidatedWidgetSnapshots) {
+            invalidatedWidgetSnapshots.removeAll()
+        }
     }
 
     private func advanceTradingClock() {
@@ -806,16 +874,28 @@ final class GainsViewModel {
 
     @discardableResult
     private func beginPendingSummary() -> Task<Void, Never>? {
-        guard summaryTasks.count < Self.maximumPhysicalRequests else { return nil }
         let personID = settings.selectedPersonID
         guard let finalized = dailyRecordTracker.peekPendingFinalizedDay(for: personID) else { return nil }
+        guard summaryTasks.count < Self.maximumPhysicalRequests else {
+            summaryWaitingForCapacity = true
+            return nil
+        }
+        summaryWaitingForCapacity = false
         let service = dayCloseSummaryNotificationService
         let tracker = dailyRecordTracker
         let name = settings.selectedProfile.possessiveName
         let enabled = settings.notifyDayCloseSummary
         let token = lifecycle, id = UUID()
         let task = Task { [weak self] in
-            defer { self?.summaryTasks.removeValue(forKey: id) }
+            defer {
+                self?.summaryTasks.removeValue(forKey: id)
+                // Only a superseded delivery can unblock a newer lifecycle.
+                // A delivery failure must not trigger its own retry.
+                if self?.lifecycle != token, self?.summaryWaitingForCapacity == true {
+                    self?.summaryWaitingForCapacity = false
+                    self?.beginPendingSummary()
+                }
+            }
             guard !Task.isCancelled, self?.lifecycle == token else { return }
             let outcome = await service.deliverIfNeeded(finalized: finalized, personID: personID,
                                                        possessiveName: name, enabled: enabled)
@@ -841,42 +921,34 @@ final class GainsViewModel {
     }
 
     /// Hydrates today's sparkline from Yahoo 5m day-chart closes.
-    /// Elon stacks TSLA+SPCX paper gains; other people use their single ticker.
+    /// Combine intraday positions at their own ticker prices.
     private func beginSparklineHydration() {
-        sparklineHydrationTask?.cancel()
+        // Keep a single physical request, even if cancellation is slow. Its
+        // completion picks up the latest selection after any number of restarts.
+        guard sparklineHydrationTask == nil else { return }
         let personID = settings.selectedPersonID
-        let holdings = settings.holdings.map { (symbol: $0.symbol, shareCount: $0.shareCount) }
-        let symbols = holdings.map(\.symbol)
+        let symbols = settings.holdings.map(\.symbol)
         let epoch = lifecycle
         let priceService = stockService
-        let calendar = IntradayGainSampleStore.easternCalendar()
-
         sparklineHydrationTask = Task { [weak self] in
-            guard let self else { return }
-            do {
-                let seriesBySymbol = try await priceService.fetchIntradaySeries(for: symbols)
-                let samples = SparklineHydrator.combinedSamples(
-                    holdings: holdings,
-                    seriesBySymbol: seriesBySymbol
-                )
-                guard !Task.isCancelled, self.lifecycle == epoch else { return }
-                guard self.settings.selectedPersonID == personID else { return }
-                guard !samples.isEmpty else { return }
-
-                let dayKey = IntradayGainSampleStore.dayKey(
-                    for: samples.last?.timestamp ?? self.dateProvider(),
-                    calendar: calendar
-                )
-                self.intradayGainSampleStore.replaceSamples(
-                    samples,
-                    personID: personID,
-                    dayKey: dayKey
-                )
-                self.syncIntradaySamplesFromStore()
-                self.publishWidgetBridge()
-            } catch {
-                // Keep any persisted / live samples; hydration is best-effort.
+            defer {
+                self?.sparklineHydrationTask = nil
+                if self?.hasStarted == true, self?.lifecycle != epoch {
+                    self?.beginSparklineHydration()
+                }
             }
+            guard !Task.isCancelled,
+                  let series = try? await priceService.fetchIntradaySeries(for: symbols),
+                  !Task.isCancelled, let self, self.lifecycle == epoch,
+                  self.settings.selectedPersonID == personID else { return }
+            // SEC or manual edits can change counts while Yahoo is in flight.
+            let history = SparklineHydrator.combinedSamples(
+                holdings: self.settings.holdings.map { HoldingValuation(symbol: $0.symbol, shareCount: $0.shareCount, optionCount: $0.optionCount) },
+                seriesBySymbol: series
+            )
+            guard self.intradayGainSampleStore.mergeHistory(history, for: personID) else { return }
+            self.syncIntradaySamplesFromStore()
+            self.publishWidgetBridge()
         }
     }
 

@@ -148,6 +148,15 @@ final class YahooFinanceStockPriceService: StockPriceServiceProtocol, @unchecked
         return data
     }
 
+    /// A previous session's last trade is expected overnight, but it cannot
+    /// seed the new day's P/L, alerts, or combined chart after the open.
+    private func openTradingDay(at now: Date) -> DateInterval? {
+        guard marketHours.isQuotable(at: now) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = EasternTimeZone.americaNewYork
+        return calendar.dateInterval(of: .day, for: now)
+    }
+
     private func parseQuote(data: Data, symbol: String) throws -> StockQuote {
         let decoder = JSONDecoder()
         let payload = try decoder.decode(YahooChartResponse.self, from: data)
@@ -165,14 +174,23 @@ final class YahooFinanceStockPriceService: StockPriceServiceProtocol, @unchecked
             previousClose: meta.previousClose
         )
 
+        let now = dateProvider()
+        if let time = meta.regularMarketTime, let day = openTradingDay(at: now),
+           !day.contains(Date(timeIntervalSince1970: time)) {
+            throw StockPriceServiceError.invalidResponse
+        }
+
         // Prefer Yahoo's per-quote marketState (handles early closes / clock skew);
         // fall back to local session when missing or unrecognized.
         let tradingSession = YahooMarketStateMapper.tradingSession(from: meta.marketState)
-            ?? marketHours.currentSession(at: dateProvider())
+            ?? marketHours.currentSession(at: now)
 
         guard let currentPrice = QuotePriceResolver.currentPrice(from: quoteMeta, session: tradingSession),
               let previousClose = QuotePriceResolver.previousClose(from: quoteMeta) else {
             throw StockPriceServiceError.missingSymbol(symbol)
+        }
+        guard currentPrice > 0, previousClose > 0 else {
+            throw StockPriceServiceError.invalidResponse
         }
 
         return StockQuote(
@@ -209,13 +227,16 @@ final class YahooFinanceStockPriceService: StockPriceServiceProtocol, @unchecked
         let closes = result.indicators?.quote?.first?.close ?? []
         let count = min(timestamps.count, closes.count)
 
+        let day = openTradingDay(at: dateProvider())
         var points: [IntradayPriceSeries.Point] = []
         points.reserveCapacity(count)
         for index in 0..<count {
             guard let close = closes[index], close > 0 else { continue }
+            let timestamp = Date(timeIntervalSince1970: TimeInterval(timestamps[index]))
+            if let day, !day.contains(timestamp) { continue }
             points.append(
                 IntradayPriceSeries.Point(
-                    timestamp: Date(timeIntervalSince1970: TimeInterval(timestamps[index])),
+                    timestamp: timestamp,
                     price: close
                 )
             )
@@ -340,6 +361,7 @@ private struct YahooChartMeta: Decodable {
     let shortName: String?
     let currency: String?
     let regularMarketPrice: Double?
+    let regularMarketTime: TimeInterval?
     let preMarketPrice: Double?
     let postMarketPrice: Double?
     let marketState: String?

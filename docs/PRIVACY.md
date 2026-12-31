@@ -9,6 +9,7 @@ Local preferences and records are stored in **UserDefaults** under the app bundl
 Local data includes the following items.
 
 - One cached copy of the public holdings file and per-person share counts and overrides
+- For standalone widgets, the latest successful quote totals, ticker breakdown, matching holdings and timestamp per person in the widget's own local preferences. This fallback includes no chart history.
 - Issuer shares outstanding for market-cap parity (company totals, separate from ownership)
 - Menu bar display mode, trend icon preference, and market-cap parity card toggle
 - Share format and optional global copy shortcut (off by default)
@@ -54,7 +55,7 @@ Muskometer is not directed at children and does not knowingly collect personal i
 
 ## Changes
 
-If this policy changes materially, it will be updated in this repository. The current public release is **0.3.0**.
+If this policy changes materially, it will be updated in this repository. The current public release is **0.3.1**.
 
 ## Contact
 

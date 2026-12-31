@@ -88,6 +88,10 @@ GOOGL and GOOG use separate quotes. The publisher keeps their source dates separ
 
 Quotes come from Yahoo Finance (`query1.finance.yahoo.com`) for the selected person’s tickers. Quotes auto-refresh only during the **regular US session** (9:30 AM–4:00 PM ET, or early close). The Settings interval (60–120s, default **90s**) applies throughout RTH. Pre-market and post-market are treated as closed. At the end of an observed regular session, the app attempts one closing fetch and allows one bounded recovery attempt on failure. Overnight and on weekends it sleeps until the next regular open and refreshes promptly; manual refresh still works. A failed close finalizes the day from the last real regular-session observation, keeps its timestamp and stale status, and labels it as last observed rather than a newly received closing price. Holdings checks run independently of price downloads.
 
+The app and widget check each timestamped Yahoo quote and each chart point against the same Eastern trading date. Before the open, on weekends and on holidays, that date is the most recent trading day. For example, Friday's chart can accompany Friday's close on Monday morning. Once Monday's prices arrive, Friday's chart disappears even if Monday's chart is unavailable.
+
+When the widget runs without the app's shared catalog, it saves one successful total per person. If a later refresh fails, it shows the saved total with its original time and a **Stale data** warning. The holdings, option counts and valuation rules must still match.
+
 ## Paper gain math
 
 ```

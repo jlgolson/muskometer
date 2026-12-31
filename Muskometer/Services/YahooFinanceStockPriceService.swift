@@ -17,66 +17,31 @@ final class YahooFinanceStockPriceService: StockPriceServiceProtocol, @unchecked
     }
 
     func fetchQuotes(for symbols: [String]) async throws -> [StockQuote] {
-        // Collect per-symbol Results so one flaky symbol (e.g. SPCX) cannot
-        // abort the whole batch and wipe peers that already succeeded (e.g. TSLA).
-        let results: [Result<StockQuote, Error>] = await withTaskGroup(
-            of: Result<StockQuote, Error>.self
-        ) { group in
-            for symbol in symbols {
-                group.addTask {
-                    do {
-                        return .success(try await self.fetchQuote(for: symbol))
-                    } catch {
-                        return .failure(error)
-                    }
-                }
+        let charts = await fetchCharts(for: symbols, interval: "1d", includePrePost: true)
+        // Resolve one trading day after all responses arrive. A batch spanning
+        // the open must never combine Friday's closing trade with Monday's first.
+        let now = dateProvider()
+        let day = marketHours.quoteDay(at: now)
+        let results = charts.map { chart in
+            Result {
+                let (symbol, data) = try chart.get()
+                return try parseQuote(data: data, symbol: symbol, now: now, day: day)
             }
-
-            var collected: [Result<StockQuote, Error>] = []
-            collected.reserveCapacity(symbols.count)
-            for await result in group {
-                collected.append(result)
-            }
-            return collected
         }
-
         return try QuoteBatchMerger.merge(results: results, symbolOrder: symbols)
     }
 
     func fetchIntradaySeries(for symbols: [String]) async throws -> [String: IntradayPriceSeries] {
-        guard !symbols.isEmpty else { return [:] }
-
-        let results: [Result<IntradayPriceSeries, Error>] = await withTaskGroup(
-            of: Result<IntradayPriceSeries, Error>.self
-        ) { group in
-            for symbol in symbols {
-                group.addTask {
-                    do {
-                        return .success(try await self.fetchIntradaySeries(for: symbol))
-                    } catch {
-                        return .failure(error)
-                    }
-                }
-            }
-
-            var collected: [Result<IntradayPriceSeries, Error>] = []
-            collected.reserveCapacity(symbols.count)
-            for await result in group {
-                collected.append(result)
-            }
-            return collected
-        }
-
+        let charts = await fetchCharts(for: symbols, interval: "5m", includePrePost: false)
+        let day = marketHours.quoteDay(at: dateProvider())
         var seriesBySymbol: [String: IntradayPriceSeries] = [:]
         var firstError: Error?
-        for result in results {
-            switch result {
-            case .success(let series):
-                seriesBySymbol[series.symbol] = series
-            case .failure(let error):
-                if firstError == nil {
-                    firstError = error
-                }
+        for chart in charts {
+            do {
+                let (symbol, data) = try chart.get()
+                seriesBySymbol[symbol] = try parseIntradaySeries(data: data, symbol: symbol, day: day)
+            } catch {
+                if firstError == nil { firstError = error }
             }
         }
 
@@ -88,24 +53,27 @@ final class YahooFinanceStockPriceService: StockPriceServiceProtocol, @unchecked
         return seriesBySymbol
     }
 
-    private func fetchQuote(for symbol: String) async throws -> StockQuote {
-        let data = try await fetchChartData(
-            for: symbol,
-            interval: "1d",
-            range: "1d",
-            includePrePost: true
-        )
-        return try parseQuote(data: data, symbol: symbol)
-    }
+    private typealias ChartResult = Result<(String, Data), Error>
 
-    private func fetchIntradaySeries(for symbol: String) async throws -> IntradayPriceSeries {
-        let data = try await fetchChartData(
-            for: symbol,
-            interval: "5m",
-            range: "1d",
-            includePrePost: false
-        )
-        return try parseIntradaySeries(data: data, symbol: symbol)
+    /// Preserve partial successes when another symbol fails.
+    private func fetchCharts(for symbols: [String], interval: String, includePrePost: Bool) async -> [ChartResult] {
+        await withTaskGroup(of: ChartResult.self) { group in
+            for symbol in symbols {
+                group.addTask {
+                    do {
+                        let data = try await self.fetchChartData(
+                            for: symbol, interval: interval, range: "1d", includePrePost: includePrePost
+                        )
+                        return .success((symbol, data))
+                    } catch {
+                        return .failure(error)
+                    }
+                }
+            }
+            var results: [ChartResult] = []
+            for await result in group { results.append(result) }
+            return results
+        }
     }
 
     private func fetchChartData(
@@ -148,16 +116,7 @@ final class YahooFinanceStockPriceService: StockPriceServiceProtocol, @unchecked
         return data
     }
 
-    /// A previous session's last trade is expected overnight, but it cannot
-    /// seed the new day's P/L, alerts, or combined chart after the open.
-    private func openTradingDay(at now: Date) -> DateInterval? {
-        guard marketHours.isQuotable(at: now) else { return nil }
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = EasternTimeZone.americaNewYork
-        return calendar.dateInterval(of: .day, for: now)
-    }
-
-    private func parseQuote(data: Data, symbol: String) throws -> StockQuote {
+    private func parseQuote(data: Data, symbol: String, now: Date, day: Range<Date>?) throws -> StockQuote {
         let decoder = JSONDecoder()
         let payload = try decoder.decode(YahooChartResponse.self, from: data)
 
@@ -174,8 +133,7 @@ final class YahooFinanceStockPriceService: StockPriceServiceProtocol, @unchecked
             previousClose: meta.previousClose
         )
 
-        let now = dateProvider()
-        if let time = meta.regularMarketTime, let day = openTradingDay(at: now),
+        if let time = meta.regularMarketTime, let day,
            !day.contains(Date(timeIntervalSince1970: time)) {
             throw StockPriceServiceError.invalidResponse
         }
@@ -202,7 +160,7 @@ final class YahooFinanceStockPriceService: StockPriceServiceProtocol, @unchecked
         )
     }
 
-    private func parseIntradaySeries(data: Data, symbol: String) throws -> IntradayPriceSeries {
+    private func parseIntradaySeries(data: Data, symbol: String, day: Range<Date>?) throws -> IntradayPriceSeries {
         let decoder = JSONDecoder()
         let payload = try decoder.decode(YahooChartResponse.self, from: data)
 
@@ -227,7 +185,6 @@ final class YahooFinanceStockPriceService: StockPriceServiceProtocol, @unchecked
         let closes = result.indicators?.quote?.first?.close ?? []
         let count = min(timestamps.count, closes.count)
 
-        let day = openTradingDay(at: dateProvider())
         var points: [IntradayPriceSeries.Point] = []
         points.reserveCapacity(count)
         for index in 0..<count {

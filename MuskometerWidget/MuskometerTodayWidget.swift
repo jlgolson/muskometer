@@ -89,10 +89,11 @@ struct MuskometerTimelineProvider: AppIntentTimelineProvider {
     }
 
     private func makeEntry(for person: WidgetPersonOption, family: WidgetFamily) async -> MuskometerTimelineEntry {
-        var payload = WidgetBridge.personPayload(
+        let catalogPerson = WidgetBridge.personPayload(
             id: person.personID,
             expectedSymbols: Set(person.defaultHoldings.map(\.symbol))
-        ) ?? defaultPayload(for: person)
+        )
+        var payload = catalogPerson ?? defaultPayload(for: person)
         if payload.manualHoldings != true {
             let store = HoldingsFeedStore.shared
             let profile = TrackedPersonProfile.profile(for: person.personID)
@@ -115,8 +116,16 @@ struct MuskometerTimelineProvider: AppIntentTimelineProvider {
         let samples = await chart
         let date = Date.now
         // A request that straddles a session boundary needs another check, too.
-        let stale = refreshed == nil || market.isMarketOpen(at: now) != market.isMarketOpen(at: date)
-        payload.snapshot = refreshed ?? payload.snapshot
+        let crossedSession = market.isMarketOpen(at: now) != market.isMarketOpen(at: date)
+        let stale = refreshed == nil || crossedSession
+        if catalogPerson == nil {
+            payload.snapshot = await WidgetBridge.standaloneSnapshot(
+                for: payload, refreshed: refreshed, crossedSession: crossedSession
+            )
+        } else {
+            // A catalog can explicitly invalidate a person's snapshot on reset.
+            payload.snapshot = refreshed ?? payload.snapshot
+        }
         payload.sparklineSamples = stale ? [] : WidgetBridge.todaysSparklineSamples(from: samples, now: date)
         return MuskometerTimelineEntry(date: date, payload: payload, refreshFailed: stale)
     }
@@ -185,7 +194,9 @@ struct MuskometerWidgetEntryView: View {
     }
 
     private var updated: String? {
-        snapshot?.lastUpdated.formatted(date: .numeric, time: .shortened)
+        guard let snapshot else { return nil }
+        let date = MarketHoursService().quoteDate(at: snapshot.lastUpdated) ?? snapshot.lastUpdated
+        return date.formatted(date: .numeric, time: .shortened)
     }
 
     var body: some View {
@@ -280,7 +291,7 @@ struct MuskometerWidgetEntryView: View {
         if let snapshot {
             parts.append("Paper gain or loss \(CurrencyFormatter.formatCurrency(snapshot.combinedPaperGain))")
             parts.append(CurrencyFormatter.formatPercent(snapshot.combinedPercentChange))
-            if let updated { parts.append("Last updated \(updated)") }
+            if let updated { parts.append("As of \(updated)") }
             if isLarge, snapshot.lines.count > 1 {
                 parts += snapshot.lines.map { "\($0.symbol) \(CurrencyFormatter.formatCurrency($0.paperGain))" }
             }

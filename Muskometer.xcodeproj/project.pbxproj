@@ -90,7 +90,6 @@
 		W10000000000000000000014 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = W20000000000000000000014 /* Assets.xcassets */; };
 		W10000000000000000000030 /* MuskometerWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = W30000000000000000000001 /* MuskometerWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		W10000000000000000000020 /* CurrencyFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* CurrencyFormatter.swift */; };
-		W10000000000000000000021 /* GainSummaryFormatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000017 /* GainSummaryFormatter.swift */; };
 		W10000000000000000000022 /* GainSample.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000031 /* GainSample.swift */; };
 		W10000000000000000000023 /* GainSparklineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000033 /* GainSparklineView.swift */; };
 		W10000000000000000000024 /* StockQuote.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* StockQuote.swift */; };
@@ -695,7 +694,6 @@
 				W10000000000000000000036 /* SPCXHoldings.swift in Sources */,
 				W10000000000000000000023 /* GainSparklineView.swift in Sources */,
 				W10000000000000000000020 /* CurrencyFormatter.swift in Sources */,
-				W10000000000000000000021 /* GainSummaryFormatter.swift in Sources */,
 				W10000000000000000000022 /* GainSample.swift in Sources */,
 				W10000000000000000000024 /* StockQuote.swift in Sources */,
 				W10000000000000000000025 /* GainsSnapshot.swift in Sources */,
@@ -770,7 +768,7 @@
 				CODE_SIGN_ENTITLEMENTS = Muskometer/Muskometer.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -781,7 +779,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = org.muskometer.app;
 				PRODUCT_MODULE_NAME = Muskometer;
 				PRODUCT_NAME = Muskometer;
@@ -798,7 +796,7 @@
 				CODE_SIGN_ENTITLEMENTS = Muskometer/Muskometer.Release.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -809,7 +807,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = org.muskometer.app;
 				PRODUCT_MODULE_NAME = Muskometer;
 				PRODUCT_NAME = Muskometer;
@@ -823,11 +821,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = org.muskometer.app.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -841,11 +839,11 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = "";
 				GENERATE_INFOPLIST_FILE = YES;
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = org.muskometer.app.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -859,7 +857,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = MuskometerWidget/MuskometerWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -870,7 +868,7 @@
 					"@executable_path/../../../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = org.muskometer.app.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -884,7 +882,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = MuskometerWidget/MuskometerWidget.Release.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 33;
+				CURRENT_PROJECT_VERSION = 34;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -895,7 +893,7 @@
 					"@executable_path/../../../../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.3.0;
+				MARKETING_VERSION = 0.3.1;
 				PRODUCT_BUNDLE_IDENTIFIER = org.muskometer.app.widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

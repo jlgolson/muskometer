@@ -159,7 +159,7 @@ struct PopoverContentView: View {
         VStack(alignment: .leading, spacing: 10) {
             if viewModel.hasStaleData {
                 Label {
-                    Text("Stale quotes from \(snapshot.lastUpdated.formatted(date: .abbreviated, time: .shortened)). Refresh to retry.")
+                    Text(viewModel.isLoading ? "Refreshing stale quotes…" : "Stale quotes. Refresh to retry.")
                         .font(.caption.weight(.semibold))
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
@@ -185,6 +185,7 @@ struct PopoverContentView: View {
                 StockRowView(
                     holding: holding,
                     possessiveName: viewModel.settings.selectedProfile.possessiveName,
+                    showsLiveQuote: snapshot.isQuotable && !viewModel.hasStaleData,
                     animateValues: !reduceMotion
                 )
             }
@@ -247,7 +248,10 @@ struct PopoverContentView: View {
     }
 
     private func combinedCard(_ snapshot: GainsSnapshot) -> some View {
-        let todayTitle = GainSummaryFormatter.todaySectionTitle(holdingCount: snapshot.holdings.count)
+        let isLive = snapshot.isQuotable && !viewModel.hasStaleData
+        let combined = snapshot.holdings.count > 1
+        let title = isLive ? GainSummaryFormatter.todaySectionTitle(holdingCount: snapshot.holdings.count)
+            : (combined ? "Combined session change" : "Session change")
         let displayGain = scrubbedSample?.combinedPaperGain ?? snapshot.combinedPaperGain
         let displayPercent = scrubbedSample.map { snapshot.percentChange(forGain: $0.combinedPaperGain) }
             ?? snapshot.combinedPercentChange
@@ -258,15 +262,11 @@ struct PopoverContentView: View {
         let statusLabel = scrubbedSample.map {
             MarketStatusFormatter.asOfCloseLabel(closeDate: $0.timestamp)
         } ?? (viewModel.marketStatusLabel ?? "Market closed")
-        let gainA11y = snapshot.holdings.count > 1
-            ? "Combined paper gain or loss today"
-            : "Paper gain or loss today"
-        let percentA11y = snapshot.holdings.count > 1
-            ? "Combined percent change today"
-            : "Percent change today"
+        let gainA11y = combined ? "Combined paper gain or loss" : "Paper gain or loss"
+        let percentA11y = combined ? "Combined percent change" : "Percent change"
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(todayTitle)
+                Text(title)
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -293,7 +293,7 @@ struct PopoverContentView: View {
 
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(snapshot.isQuotable ? Color("GainPositive") : .secondary)
+                        .fill(isLive ? Color("GainPositive") : .secondary)
                         .frame(width: 6, height: 6)
                     Text(statusLabel)
                         .font(.caption2)

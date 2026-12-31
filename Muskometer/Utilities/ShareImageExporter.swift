@@ -8,7 +8,8 @@ enum ShareImageExporter {
         profile: TrackedPersonProfile,
         format: ShareFormat,
         intradaySamples: [GainSample] = [],
-        parity: MergerParityPresentation? = nil
+        parity: MergerParityPresentation? = nil,
+        isStale: Bool = false
     ) -> [Any] {
         switch format {
         case .image:
@@ -16,13 +17,14 @@ enum ShareImageExporter {
                 snapshot: snapshot,
                 profile: profile,
                 intradaySamples: intradaySamples,
-                parity: parity
+                parity: parity,
+                isStale: isStale
             ) else {
                 return []
             }
             return [image]
         case .text:
-            return [GainSummaryFormatter.format(snapshot, parity: parity)]
+            return [GainSummaryFormatter.format(snapshot, profile: profile, parity: parity, isStale: isStale)]
         }
     }
 
@@ -33,18 +35,19 @@ enum ShareImageExporter {
         format: ShareFormat,
         intradaySamples: [GainSample] = [],
         parity: MergerParityPresentation? = nil,
+        isStale: Bool = false,
         pasteboard: NSPasteboard = .general
     ) -> Bool {
         // Finish rendering before taking ownership of the pasteboard.
         switch format {
         case .image:
             guard let image = renderImage(snapshot: snapshot, profile: profile,
-                                          intradaySamples: intradaySamples, parity: parity),
+                                          intradaySamples: intradaySamples, parity: parity, isStale: isStale),
                   image.tiffRepresentation != nil else { return false }
             pasteboard.clearContents()
             return pasteboard.writeObjects([image])
         case .text:
-            let text = GainSummaryFormatter.format(snapshot, parity: parity)
+            let text = GainSummaryFormatter.format(snapshot, profile: profile, parity: parity, isStale: isStale)
             pasteboard.clearContents()
             return pasteboard.setString(text, forType: .string)
         }
@@ -56,13 +59,15 @@ enum ShareImageExporter {
         snapshot: GainsSnapshot,
         profile: TrackedPersonProfile,
         intradaySamples: [GainSample] = [],
-        parity: MergerParityPresentation? = nil
+        parity: MergerParityPresentation? = nil,
+        isStale: Bool = false
     ) -> Data? {
         guard let image = renderImage(
             snapshot: snapshot,
             profile: profile,
             intradaySamples: intradaySamples,
-            parity: parity
+            parity: parity,
+            isStale: isStale
         ) else {
             return nil
         }
@@ -82,14 +87,16 @@ enum ShareImageExporter {
         snapshot: GainsSnapshot,
         profile: TrackedPersonProfile,
         intradaySamples: [GainSample],
-        parity: MergerParityPresentation?
+        parity: MergerParityPresentation?,
+        isStale: Bool
     ) -> NSImage? {
         let renderer = ImageRenderer(
             content: ShareCardView(
                 snapshot: snapshot,
                 profile: profile,
                 intradaySamples: intradaySamples,
-                parity: parity
+                parity: parity,
+                isStale: isStale
             )
         )
         renderer.scale = 2

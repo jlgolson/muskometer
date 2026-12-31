@@ -1032,7 +1032,8 @@ final class OwnershipReconciliationTests: XCTestCase {
                 OwnershipFixtureProtocol.requests.removeValue(forKey: id)
             }
         }
-        return try await SECHoldingsSyncService(session: session).syncHoldings()
+        // OwnershipFixtureProtocol serves every response in memory.
+        return try await SECHoldingsSyncService(session: session, sleepUntil: { _ in }).syncHoldings()
     }
     func testVerifiedAnchorsRemainUnchangedDespiteFebruaryReportDate() async throws {
         let result = try await syncResult([])
@@ -1514,7 +1515,7 @@ final class OwnershipArchiveBudgetTests: XCTestCase {
             config.protocolClasses = [OwnershipFixtureProtocol.self]
             config.httpAdditionalHeaders = ["Fixture-ID": id]
             session = URLSession(configuration: config)
-            service = SECHoldingsSyncService(session: session)
+            service = SECHoldingsSyncService(session: session, sleepUntil: { _ in })
             OwnershipFixtureProtocol.lock.withLock { OwnershipFixtureProtocol.fixtures[id] = bodies }
         }
         var requests: [String] { OwnershipFixtureProtocol.lock.withLock { OwnershipFixtureProtocol.requests[id] ?? [] } }
@@ -1538,6 +1539,16 @@ final class OwnershipArchiveBudgetTests: XCTestCase {
     private func anchorXML(_ symbol: String) throws -> String {
         try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures/Ownership/\(symbol)-anchor.xml"), encoding: .utf8)
     }
+    func testDefaultPacingWaitsBetweenSECRequests() async throws {
+        let page = try JSONSerialization.data(withJSONObject: empty)
+        let fixture = try Fixture(names: [name(0)], pages: [name(0): page], recent: empty)
+        let service = SECHoldingsSyncService(session: fixture.session)
+        let start = ContinuousClock.now
+        _ = try await service.syncHoldings()
+        XCTAssertEqual(fixture.requests.count, 2)
+        XCTAssertGreaterThanOrEqual(start.duration(to: .now), .milliseconds(120))
+    }
+
     func testEmptyArchivePagesHaveAFixedBudgetOnEveryAttempt() async throws {
         let names = (0..<102).map(name)
         let data = try JSONSerialization.data(withJSONObject: empty)

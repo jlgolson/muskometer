@@ -13,16 +13,18 @@ enum ShareCountTextInput {
         case restore(storedCount: Int64, errorMessage: String?)
     }
 
-    static let invalidInputMessage = "Enter a positive whole number."
+    static let invalidInputMessage = "Enter a positive whole number like 1000 or 1,000."
 
     static func resolve(rawText: String, storedCount: Int64) -> Resolution {
-        let cleaned = rawText.replacingOccurrences(of: ",", with: "")
-
-        if cleaned.isEmpty {
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty {
             return .restore(storedCount: storedCount, errorMessage: nil)
         }
 
-        if let count = Int64(cleaned), count > 0 {
+        // Accept ungrouped digits and the same US grouping used for display.
+        // A misplaced comma must not silently turn a decimal like 1,5 into 15.
+        if text.wholeMatch(of: #/[0-9]+|[0-9]{1,3}(,[0-9]{3})+/#) != nil,
+           let count = Int64(text.replacingOccurrences(of: ",", with: "")), count > 0 {
             return .accepted(count)
         }
 

@@ -38,7 +38,9 @@ Select the **Muskometer** scheme, **My Mac**, press **⌘R**.
 - **Person picker** — click the tagline (“What’s … up to today?”) to switch among Elon (default), Zuckerberg, Bezos, Page, Brin, Dell, Ballmer, Ellison, and Huang; the choice persists
 - **Market-cap parity card** — Elon only: optional “If Tesla had SpaceX's market cap” implied TSLA $/share (toggle in Settings)
 - **Auto-refresh** — during regular US trading hours (9:30 AM–4:00 PM ET)
-- **Share** — copy an image card or text summary (configurable in Settings)
+- **Share** — copy an image card or text summary with the person's name, quote time and a warning if the last refresh failed
+- **Desktop widgets** — choose a person for each widget. Standalone widgets keep the last successful total and mark it stale if they can't refresh.
+- **Alerts** — choose gain and loss thresholds per person or enable a closing summary in Settings
 - **Launch at login** — always-on menu bar utility
 - **Holdings** — one shared GitHub file with SEC-based updates for all nine people and issuer totals for the parity card
 

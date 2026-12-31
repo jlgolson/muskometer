@@ -43,6 +43,20 @@ extension MarketHoursServiceProtocol {
         nextOpenDate(from: .now)
     }
 
+    /// Use the observation time in session and the most recent close otherwise.
+    func quoteDate(at date: Date) -> Date? {
+        isQuotable(at: date) ? date : lastMarketClose(from: date)
+    }
+
+    /// Exclude the next Eastern midnight, even across weekends and holidays.
+    func quoteDay(at date: Date) -> Range<Date>? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = EasternTimeZone.americaNewYork
+        guard let reference = quoteDate(at: date),
+              let day = calendar.dateInterval(of: .day, for: reference) else { return nil }
+        return day.start..<day.end
+    }
+
     func lastMarketClose() -> Date? {
         lastMarketClose(from: .now)
     }

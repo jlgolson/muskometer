@@ -6,10 +6,11 @@ struct ShareCardView: View {
     let profile: TrackedPersonProfile
     var intradaySamples: [GainSample] = []
     var parity: MergerParityPresentation? = nil
+    var isStale = false
 
     private let background = Color(red: 0.09, green: 0.09, blue: 0.1)
     private let surface = Color(red: 0.14, green: 0.14, blue: 0.16)
-    private let muted = Color(red: 0.58, green: 0.58, blue: 0.62)
+    private let muted = Color(red: 0.71, green: 0.73, blue: 0.79)
     private let accentSurface = Color(red: 0.16, green: 0.22, blue: 0.36)
 
     var body: some View {
@@ -37,7 +38,7 @@ struct ShareCardView: View {
             Text("Muskometer")
                 .font(.system(size: 22, weight: .bold, design: .rounded))
 
-            Text(profile.tagline)
+            Text(profile.displayName)
                 .font(.system(size: 12, weight: .medium, design: .rounded))
                 .foregroundStyle(muted)
         }
@@ -60,7 +61,7 @@ struct ShareCardView: View {
 
     private var combinedBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(GainSummaryFormatter.todaySectionTitle(holdingCount: snapshot.holdings.count))
+            Text(snapshot.holdings.count > 1 ? "Combined change since previous close" : "Change since previous close")
                 .font(.system(size: 12, weight: .medium, design: .rounded))
                 .foregroundStyle(muted)
 
@@ -75,13 +76,18 @@ struct ShareCardView: View {
                 .foregroundStyle(gainColor(for: snapshot.combinedPaperGain))
 
             HStack(spacing: 6) {
-                Circle()
-                    .fill(snapshot.isQuotable ? gainPositive : muted)
-                    .frame(width: 6, height: 6)
-                Text(marketStatusText)
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                    .foregroundStyle(muted)
+                if isStale {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                    Text("Stale quotes")
+                } else {
+                    Circle()
+                        .fill(snapshot.isQuotable ? gainPositive : muted)
+                        .frame(width: 6, height: 6)
+                    Text(MarketStatusFormatter.sessionStatusLabel(for: snapshot.tradingSession))
+                }
             }
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .foregroundStyle(isStale ? Color.yellow : muted)
 
             if !intradaySamples.isEmpty {
                 GainSparklineView(samples: intradaySamples)
@@ -156,7 +162,7 @@ struct ShareCardView: View {
             )
 
             metricRow(
-                label: GainSummaryFormatter.todaysGainLossLabel(for: holding.paperGain),
+                label: GainSummaryFormatter.paperChangeLabel(for: holding.paperGain),
                 value: CurrencyFormatter.formatCurrency(holding.paperGain),
                 valueColor: gainColor(for: holding.paperGain)
             )
@@ -194,27 +200,10 @@ struct ShareCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var marketStatusText: String {
-        if snapshot.tradingSession == .closed {
-            return MarketStatusFormatter.asOfCloseLabel(
-                for: snapshot.lastUpdated,
-                marketHours: marketHours
-            ) ?? MarketStatusFormatter.sessionStatusLabel(for: .closed)
-        }
-        return MarketStatusFormatter.sessionStatusLabel(for: snapshot.tradingSession)
-    }
-
     private var footerAsOfText: String {
-        if snapshot.isQuotable {
-            return MarketStatusFormatter.asOfLiveLabel(date: snapshot.lastUpdated)
-        }
-        return MarketStatusFormatter.asOfCloseLabel(
-            for: snapshot.lastUpdated,
-            marketHours: marketHours
-        ) ?? MarketStatusFormatter.asOfLiveLabel(date: snapshot.lastUpdated)
+        MarketStatusFormatter.quoteAsOfLabel(for: snapshot)
+            ?? MarketStatusFormatter.asOfLiveLabel(date: snapshot.lastUpdated)
     }
-
-    private let marketHours: any MarketHoursServiceProtocol = MarketHoursService()
 
     private var cardBackground: some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -226,7 +215,7 @@ struct ShareCardView: View {
     }
 
     private var gainNegative: Color {
-        Color(red: 0.949, green: 0.420, blue: 0.420)
+        Color(red: 1, green: 0.52, blue: 0.52)
     }
 
     private func gainColor(for amount: Double) -> Color {

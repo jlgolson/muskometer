@@ -423,8 +423,22 @@ final class GainThresholdNotificationServiceTests: XCTestCase {
         )
         XCTAssertEqual(
             deliverer.requests.first?.identifier,
-            "gain-threshold-gain-10b-\(easternCalendar.dayKey(for: date))"
+            "gain-threshold-musk-gain-10b-\(easternCalendar.dayKey(for: date))"
         )
+    }
+
+    func testSamePresetAndTradingDayHaveDistinctRequestIDsPerPerson() async throws {
+        let (service, deliverer) = makeService()
+        let now = try EasternTestDates.date(year: 2026, month: 6, day: 30, hour: 11)
+        for (person, name) in [("musk", "Elon's"), ("bezos", "Jeff's")] {
+            service.setEnabledThresholdIDs(["gain-10b"], for: person, baseline: (9e9, now))
+            await service.processUpdate(paperGain: 11e9, personID: person, possessiveName: name,
+                                        at: now.addingTimeInterval(60), isQuotable: true)
+        }
+        XCTAssertEqual(deliverer.requests.map(\.identifier), [
+            "gain-threshold-musk-gain-10b-2026-06-30",
+            "gain-threshold-bezos-gain-10b-2026-06-30",
+        ])
     }
 
     func testKeepsArmedWhenDeliveryFailsThenRetries() async throws {
@@ -837,6 +851,76 @@ final class NotificationSuspensionRegressionTests: XCTestCase {
     private func finalized(dayKey: String = "2026-06-30", at date: Date) -> DailyRecordTracker.FinalizedTradingDay {
         .init(dayKey: dayKey, closeGain: 3_000_000_000, peak: 4_000_000_000,
               trough: -1_000_000_000, date: date)
+    }
+
+    func testEnablingSeedsOnlyNewPresetsAndDoesNotAnnounceExistingLosses() async throws {
+        let gate = NotificationDeliveryGate(holding: [])
+        let service = gainService(gate, thresholds: ["loss-5b"])
+        let now = try date()
+        await sample(service, -4, at: now)
+        service.setEnabledThresholdIDs(["loss-5b", "loss-10b"], for: "musk", baseline: (-6e9, now))
+        let events = await sample(service, -11, at: now.addingTimeInterval(60))
+        XCTAssertEqual(events.map(\.threshold.id), ["loss-5b", "loss-10b"])
+
+        service.setEnabledThresholdIDs([], for: "musk")
+        service.setEnabledThresholdIDs(["loss-5b"], for: "musk", baseline: (-11e9, now.addingTimeInterval(60)))
+        let stillBelow = await sample(service, -12, at: now.addingTimeInterval(120))
+        XCTAssertTrue(stillBelow.isEmpty)
+        let requests = await gate.requests
+        XCTAssertEqual(requests.count, 2)
+    }
+
+    func testReenablingWithoutFreshQuoteDiscardsPreDisableBaseline() async throws {
+        let service = gainService(NotificationDeliveryGate(holding: []))
+        let now = try date()
+        await sample(service, 9, at: now)
+        service.setEnabledThresholdIDs([], for: "musk")
+        service.setEnabledThresholdIDs(["gain-10b"], for: "musk")
+        let first = await sample(service, 11, at: now.addingTimeInterval(60))
+        XCTAssertTrue(first.isEmpty)
+    }
+
+    func testReenablingAboveThresholdPreservesPendingRetry() async throws {
+        let gate = NotificationDeliveryGate(holding: [0])
+        let service = gainService(gate)
+        let now = try date()
+        await sample(service, 9, at: now)
+        let first = Task { await self.sample(service, 11, at: now.addingTimeInterval(60)) }
+        guard await gate.waitForEntries(1) else {
+            first.cancel()
+            return XCTFail("The first crossing should attempt delivery")
+        }
+        await gate.release(failing: true)
+        _ = await first.value
+        service.setEnabledThresholdIDs([], for: "musk")
+        service.resetRuntimeState(for: "musk")
+        service.setEnabledThresholdIDs(["gain-10b"], for: "musk", baseline: (11e9, now.addingTimeInterval(60)))
+        let retried = await sample(service, 12, at: now.addingTimeInterval(120))
+        XCTAssertEqual(retried.map(\.threshold.id), ["gain-10b"])
+        let requests = await gate.requests
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(requests.first?.identifier, requests.last?.identifier)
+    }
+
+    func testHoldingsChangeResetsOnlyThatPersonsObservationsAndKeepsPreferences() async throws {
+        let store = defaults()
+        let gate = NotificationDeliveryGate(holding: [])
+        let service = gainService(gate, defaults: store)
+        let now = try date()
+        await sample(service, 9, at: now)
+        service.setEnabledThresholdIDs(["gain-10b"], for: "bezos", baseline: (9e9, now))
+        service.resetObservationBaselines(for: "musk")
+
+        let reloaded = GainThresholdNotificationService(defaults: store, deliverer: gate)
+        XCTAssertEqual(reloaded.enabledThresholdIDs(for: "musk"), ["gain-10b"])
+        let repriced = await sample(reloaded, 18, at: now.addingTimeInterval(60))
+        XCTAssertTrue(repriced.isEmpty)
+        let other = await reloaded.processUpdate(paperGain: 11e9, personID: "bezos", possessiveName: "Jeff's",
+                                                 at: now.addingTimeInterval(60), isQuotable: true)
+        XCTAssertEqual(other.count, 1)
+        await sample(reloaded, 9, at: now.addingTimeInterval(120))
+        let recross = await sample(reloaded, 11, at: now.addingTimeInterval(180))
+        XCTAssertEqual(recross.count, 1)
     }
 
     func testOlderSuccessCannotEraseBelowThresholdRearm() async throws {

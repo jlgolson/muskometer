@@ -328,7 +328,7 @@ final class YahooFinanceStockPriceServiceTests: XCTestCase {
         XCTAssertEqual(quotes.map(\.symbol), ["MSFT"])
     }
 
-    func testPriorSessionTradeRejectedOnlyAfterLocalOpen() async throws {
+    func testPriorSessionTradeRejectedFromOpenThroughOvernight() async throws {
         let formatter = ISO8601DateFormatter()
         let friday = try XCTUnwrap(formatter.date(from: "2026-12-11T21:00:00Z"))
         let monday = try XCTUnwrap(formatter.date(from: "2026-12-14T14:35:00Z"))
@@ -341,13 +341,37 @@ final class YahooFinanceStockPriceServiceTests: XCTestCase {
             )
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
         }
-        let beforeOpen = YahooFinanceStockPriceService(session: session, dateProvider: { monday.addingTimeInterval(-600) })
-        let previous = try await beforeOpen.fetchQuotes(for: ["TSLA"])
-        XCTAssertEqual(previous.first?.currentPrice, 250)
+        for now in [friday.addingTimeInterval(86_400), monday.addingTimeInterval(-600)] {
+            let service = YahooFinanceStockPriceService(session: session, dateProvider: { now })
+            let quotes = try await service.fetchQuotes(for: ["TSLA", "SPCX"])
+            XCTAssertEqual(quotes.map(\.symbol), ["TSLA"])
+        }
 
-        let afterOpen = YahooFinanceStockPriceService(session: session, dateProvider: { monday })
-        let current = try await afterOpen.fetchQuotes(for: ["TSLA", "SPCX"])
-        XCTAssertEqual(current.map(\.symbol), ["SPCX"])
+        let afterClose = try XCTUnwrap(formatter.date(from: "2026-12-14T21:01:00Z"))
+        let overnight = try XCTUnwrap(formatter.date(from: "2026-12-15T12:00:00Z"))
+        for now in [monday, afterClose, overnight] {
+            let service = YahooFinanceStockPriceService(session: session, dateProvider: { now })
+            let quotes = try await service.fetchQuotes(for: ["TSLA", "SPCX"])
+            XCTAssertEqual(quotes.map(\.symbol), ["SPCX"])
+        }
+    }
+
+    func testHolidayHistoryUsesOnlyTheCompletedEarlyCloseDay() async throws {
+        let prior = try EasternTestDates.date(year: 2026, month: 12, day: 23, hour: 16)
+        let close = try EasternTestDates.date(year: 2026, month: 12, day: 24, hour: 13)
+        let midnight = try EasternTestDates.date(year: 2026, month: 12, day: 25, hour: 0)
+        MockURLProtocol.requestHandler = { request in
+            let times = request.url!.lastPathComponent == "TSLA" ? [prior, close, midnight] : [prior]
+            let data = Self.intradayChartJSON(chartPreviousClose: 100,
+                timestamps: times.map { Int($0.timeIntervalSince1970) }, closes: times.map { _ in 105 })
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, data)
+        }
+        let service = YahooFinanceStockPriceService(session: session, dateProvider: { midnight })
+        let history = try await service.fetchIntradaySeries(for: ["TSLA", "SPCX"])
+        XCTAssertEqual(history["TSLA"]?.points.map(\.timestamp), [close])
+        XCTAssertNil(history["SPCX"], "Yesterday's missing leg can't be carried into the next session")
+        let holdings = ["TSLA", "SPCX"].map { HoldingValuation(symbol: $0, shareCount: 1, optionCount: 0) }
+        XCTAssertTrue(SparklineHydrator.combinedSamples(holdings: holdings, seriesBySymbol: history).isEmpty)
     }
 
     func testAllSymbolFailuresThrow() async {
@@ -1145,6 +1169,14 @@ final class ShareCountTextInputTests: XCTestCase {
     func testCommasAreStrippedBeforeParsing() {
         let result = ShareCountTextInput.resolve(rawText: "1,000,000", storedCount: stored)
         XCTAssertEqual(result, .accepted(1_000_000))
+        XCTAssertEqual(ShareCountTextInput.resolve(rawText: " 123,456\n", storedCount: stored), .accepted(123_456))
+    }
+
+    func testInvalidGroupingDoesNotChangeHoldings() {
+        for input in ["1,5", ",100", "1,,000", "42,", "1,2345", "1234,000", "1,23,456", "9,223,372,036,854,775,808"] {
+            XCTAssertEqual(ShareCountTextInput.resolve(rawText: input, storedCount: stored),
+                           .restore(storedCount: stored, errorMessage: ShareCountTextInput.invalidInputMessage), input)
+        }
     }
 
     func testInvalidNonEmptyRestoresStoredCountWithError() {
@@ -1305,7 +1337,7 @@ final class ShareImageExporterTests: XCTestCase {
         )
         XCTAssertEqual(
             pasteboard.string(forType: .string),
-            GainSummaryFormatter.format(snapshot)
+            GainSummaryFormatter.format(snapshot, profile: .musk)
         )
     }
 
@@ -1313,7 +1345,7 @@ final class ShareImageExporterTests: XCTestCase {
         let snapshot = sampleSnapshot()
         let items = ShareImageExporter.shareItems(snapshot: snapshot, profile: .musk, format: .text)
         XCTAssertEqual(items.count, 1)
-        XCTAssertEqual(items.first as? String, GainSummaryFormatter.format(snapshot))
+        XCTAssertEqual(items.first as? String, GainSummaryFormatter.format(snapshot, profile: .musk))
     }
 
     func testShareItemsImageReturnsNSImage() {
@@ -1367,7 +1399,7 @@ final class GainSummaryFormatterTests: XCTestCase {
         )
         let snapshot = GainsSnapshot(holdings: [tsla], lastUpdated: .now, tradingSession: .regular)
 
-        let formatted = GainSummaryFormatter.format(snapshot)
+        let formatted = GainSummaryFormatter.format(snapshot, profile: .musk)
 
         XCTAssertFalse(formatted.contains("financial advice"))
         XCTAssertFalse(formatted.contains("Illustrative"))

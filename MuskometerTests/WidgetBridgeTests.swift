@@ -160,6 +160,69 @@ final class WidgetBridgeTests: XCTestCase {
         XCTAssertFalse(WidgetBridge.publishCatalog(people: [], menuletPersonID: "musk"))
     }
 
+    @MainActor
+    func testStandaloneWidgetKeepsNewestCompleteQuoteAcrossReloads() throws {
+        let suite = "MuskometerTests-standalone-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var person = WidgetPersonPayload.placeholder
+        let quote = try XCTUnwrap(person.snapshot)
+        person.snapshot = nil
+        XCTAssertNil(WidgetBridge.standaloneSnapshot(for: person, refreshed: nil, defaults: defaults))
+        XCTAssertEqual(WidgetBridge.standaloneSnapshot(for: person, refreshed: quote, defaults: defaults), quote)
+
+        // Another widget's chart may have taken longer than this one's.
+        var older = quote
+        older.lastUpdated = quote.lastUpdated.addingTimeInterval(-60)
+        _ = WidgetBridge.standaloneSnapshot(for: person, refreshed: older, defaults: defaults)
+        let reopened = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let fallback = WidgetBridge.standaloneSnapshot(for: person, refreshed: nil, defaults: reopened)
+        XCTAssertEqual(fallback, quote)
+        XCTAssertEqual(fallback?.lastUpdated, quote.lastUpdated)
+
+        var newer = quote
+        newer.lastUpdated = quote.lastUpdated.addingTimeInterval(60)
+        // A fetch across the bell can still supply a better, provisional
+        // observation. Show it for this entry only, retaining the last good one.
+        XCTAssertEqual(WidgetBridge.standaloneSnapshot(for: person, refreshed: newer,
+                                                        crossedSession: true, defaults: defaults), newer)
+        XCTAssertEqual(WidgetBridge.standaloneSnapshot(for: person, refreshed: nil, defaults: defaults), quote)
+        _ = WidgetBridge.standaloneSnapshot(for: person, refreshed: newer, defaults: defaults)
+        var priorHoldings = person
+        priorHoldings.holdings[0].shareCount -= 10
+        _ = WidgetBridge.standaloneSnapshot(for: priorHoldings, refreshed: older, defaults: defaults)
+        XCTAssertEqual(WidgetBridge.standaloneSnapshot(for: person, refreshed: nil, defaults: reopened), newer)
+        XCTAssertEqual(defaults.persistentDomain(forName: suite)?.count, 1)
+    }
+
+    @MainActor
+    func testStandaloneWidgetRejectsIncompatibleAndCorruptSnapshots() throws {
+        let suite = "MuskometerTests-standalone-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var person = WidgetPersonPayload.placeholder
+        let quote = try XCTUnwrap(person.snapshot)
+        person.snapshot = nil
+        _ = WidgetBridge.standaloneSnapshot(for: person, refreshed: quote, defaults: defaults)
+        var changed = person
+        changed.holdings[0].shareCount += 1
+        XCTAssertNil(WidgetBridge.standaloneSnapshot(for: changed, refreshed: nil, defaults: defaults))
+        changed = person
+        changed.holdings[1].optionCount = 0
+        XCTAssertNil(WidgetBridge.standaloneSnapshot(for: changed, refreshed: nil, defaults: defaults))
+        changed = person
+        changed.ownershipBasis = HoldingsFeed.currentVersion - 1
+        XCTAssertNil(WidgetBridge.standaloneSnapshot(for: changed, refreshed: nil, defaults: defaults))
+        changed = person
+        changed.personID = "page"
+        changed.holdings = TrackedPersonProfile.page.widgetDefaults
+        XCTAssertNil(WidgetBridge.standaloneSnapshot(for: changed, refreshed: nil, defaults: defaults))
+
+        let key = try XCTUnwrap(defaults.persistentDomain(forName: suite)?.keys.first)
+        defaults.set(Data("broken".utf8), forKey: key)
+        XCTAssertNil(WidgetBridge.standaloneSnapshot(for: person, refreshed: nil, defaults: defaults))
+    }
+
     func testRecoversNewerSuiteCatalogAndRetiresItAfterSuccessfulFileWrite() throws {
         let group = try temporaryGroup()
         let defaults = try XCTUnwrap(group.legacyDefaults)

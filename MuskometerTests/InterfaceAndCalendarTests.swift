@@ -356,6 +356,59 @@ final class MarketHoursServiceTests: XCTestCase {
     }
 }
 
+@MainActor
+final class ShareSummaryRegressionTests: XCTestCase {
+    func testFailedCloseSharesTheLastObservedMinuteOnBothTextPaths() throws {
+        let observed = try EasternTestDates.date(year: 2026, month: 9, day: 10, hour: 15, minute: 59)
+        let quote = StockQuote(symbol: "AMZN", displayName: "Amazon", currentPrice: 98, previousClose: 100, currency: "USD")
+        let holding = HoldingGain(id: "amzn", symbol: "AMZN", displayName: "Amazon", shareCount: 100, quote: quote)
+        let snapshot = GainsSnapshot(holdings: [holding], lastUpdated: observed, tradingSession: .closed)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+
+        XCTAssertTrue(ShareImageExporter.copyToPasteboard(
+            snapshot: snapshot, profile: .bezos, format: .text, isStale: true, pasteboard: pasteboard))
+        let items = ShareImageExporter.shareItems(snapshot: snapshot, profile: .bezos, format: .text, isStale: true)
+        let text = try XCTUnwrap(items.first as? String)
+        XCTAssertEqual(text, pasteboard.string(forType: .string))
+        XCTAssertTrue(text.contains("Jeff Bezos (AMZN)"))
+        XCTAssertTrue(text.contains("Paper loss -$200 (-2.00%)"))
+        XCTAssertEqual(text.components(separatedBy: "-$200").count, 2, "Single-stock gains appear once")
+        XCTAssertTrue(text.contains("Stale quotes"))
+        XCTAssertTrue(text.contains(MarketStatusFormatter.asOfLiveLabel(date: observed)))
+        XCTAssertFalse(text.localizedCaseInsensitiveContains("today"))
+    }
+
+    func testWeekendObservationKeepsTheEarlyCloseEvenWhenNextSessionOpens() throws {
+        let weekend = try EasternTestDates.date(year: 2026, month: 11, day: 28, hour: 10)
+        let close = try EasternTestDates.date(year: 2026, month: 11, day: 27, hour: 13)
+        for session in [TradingSession.closed, .regular] {
+            let snapshot = GainsSnapshot(holdings: [], lastUpdated: weekend, tradingSession: session)
+            XCTAssertEqual(MarketStatusFormatter.quoteAsOfLabel(for: snapshot),
+                           MarketStatusFormatter.asOfCloseLabel(closeDate: close))
+        }
+    }
+
+    func testAlphabetSummariesNameTheOwnerAndKeepBothClasses() throws {
+        let observed = try EasternTestDates.date(year: 2026, month: 9, day: 10, hour: 12)
+        for person in [TrackedPersonProfile.page, .brin] {
+            let holdings = person.holdingSpecs.map { spec in
+                let quote = StockQuote(symbol: spec.symbol, displayName: spec.displayName,
+                    currentPrice: spec.symbol == "GOOG" ? 99 : 103, previousClose: 100, currency: "USD")
+                return HoldingGain(id: spec.id, symbol: spec.symbol, displayName: spec.displayName,
+                                   shareCount: 100, quote: quote)
+            }
+            let snapshot = GainsSnapshot(holdings: holdings, lastUpdated: observed, tradingSession: .regular)
+            let text = GainSummaryFormatter.format(snapshot, profile: person)
+            XCTAssertTrue(text.contains(person.displayName))
+            XCTAssertTrue(text.contains("Paper gain +$200 (+1.00%)"))
+            XCTAssertTrue(text.contains("GOOGL +$300 / GOOG -$100"))
+            XCTAssertTrue(text.contains(MarketStatusFormatter.asOfLiveLabel(date: observed)))
+            XCTAssertFalse(text.contains("Stale"))
+        }
+    }
+}
+
 final class AppSettingsLaunchAtLoginTests: XCTestCase {
     private func makeDefaults(suiteName: String = "MuskometerTests-launch-\(UUID().uuidString)") -> UserDefaults {
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -1207,6 +1260,22 @@ final class PopoverLayoutRegressionTests: XCTestCase {
         XCTAssertTrue(rendered.contains("tesla") && rendered.contains("unearned"), rendered)
         XCTAssertTrue(rendered.contains("spacex") && rendered.contains("vested options"), rendered)
         XCTAssertTrue(rendered.contains("sec"), rendered)
+    }
+
+    @MainActor
+    func testStaleImageShareNamesThePersonWithoutClaimingLivePrices() throws {
+        let observed = try EasternTestDates.date(year: 2026, month: 9, day: 10, hour: 11)
+        let quote = StockQuote(symbol: "AMZN", displayName: "Amazon", currentPrice: 98, previousClose: 100, currency: "USD")
+        let holding = HoldingGain(id: "amzn", symbol: "AMZN", displayName: "Amazon", shareCount: 100, quote: quote)
+        let snapshot = GainsSnapshot(holdings: [holding], lastUpdated: observed, tradingSession: .regular)
+        let items = ShareImageExporter.shareItems(snapshot: snapshot, profile: .bezos, format: .image, isStale: true)
+        let image = try XCTUnwrap(items.first as? NSImage)
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(image.tiffRepresentation)))
+        let text = try recognizedText(bitmap, size: image.size).map(\.0).joined(separator: " ").lowercased()
+        XCTAssertTrue(text.contains("jeff bezos"), text)
+        XCTAssertTrue(text.contains("stale quotes"), text)
+        XCTAssertTrue(text.contains("as of"), text)
+        XCTAssertFalse(text.contains("today") || text.contains("market open"), text)
     }
 
     @MainActor

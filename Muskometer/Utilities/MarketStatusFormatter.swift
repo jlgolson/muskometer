@@ -10,6 +10,19 @@ enum MarketStatusFormatter {
             return "Market closed"
         }
     }
+
+    /// The trading clock can advance while a failed refresh leaves prices intact.
+    /// Only an observation made outside regular hours represents a previous close.
+    static func quoteAsOfLabel(
+        for snapshot: GainsSnapshot,
+        marketHours: any MarketHoursServiceProtocol = MarketHoursService()
+    ) -> String? {
+        if marketHours.isQuotable(at: snapshot.lastUpdated) {
+            return asOfLiveLabel(date: snapshot.lastUpdated)
+        }
+        return asOfCloseLabel(for: snapshot.lastUpdated, marketHours: marketHours)
+    }
+
     static func asOfCloseLabel(
         for referenceDate: Date,
         marketHours: any MarketHoursServiceProtocol,

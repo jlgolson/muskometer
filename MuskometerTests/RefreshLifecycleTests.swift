@@ -554,14 +554,14 @@ final class GainsViewModelCopyShareTests: XCTestCase {
         XCTAssertTrue(viewModel.copyShareToPasteboard(pasteboard))
         XCTAssertEqual(
             pasteboard.string(forType: .string),
-            GainSummaryFormatter.format(snapshot, parity: viewModel.mergerParityPresentation)
+            GainSummaryFormatter.format(snapshot, profile: .musk, parity: viewModel.mergerParityPresentation)
         )
 
         settings.showMergerParityCard = false
         XCTAssertTrue(viewModel.copyShareToPasteboard(pasteboard))
         XCTAssertEqual(
             pasteboard.string(forType: .string),
-            GainSummaryFormatter.format(snapshot)
+            GainSummaryFormatter.format(snapshot, profile: .musk)
         )
         XCTAssertFalse(
             (pasteboard.string(forType: .string) ?? "")
@@ -921,10 +921,24 @@ final class GainsViewModelTrillionEasterEggTests: XCTestCase {
 
         await viewModel.refresh(force: true)
         XCTAssertNil(viewModel.trillionEasterEggMessage)
+        XCTAssertNotNil(viewModel.activeMilestone)
+
+        stockService.quotes = quotes(netWorth: 2_100_000_000_000)
+        await viewModel.refresh(force: true)
+        XCTAssertEqual(viewModel.activeMilestone?.thresholdLabel, CurrencyFormatter.formatMarketValue(2e12))
+
+        stockService.quotes = quotes(netWorth: 1_500_000_000_000)
+        await viewModel.refresh(force: true)
+        XCTAssertNil(viewModel.activeMilestone, "The unseen $2T celebration is no longer current")
+
+        stockService.quotes = quotes(netWorth: 2_100_000_000_000)
+        await viewModel.refresh(force: true)
+        XCTAssertNotNil(viewModel.activeMilestone)
 
         stockService.quotes = quotes(netWorth: 900_000_000_000)
         await viewModel.refresh(force: true)
         XCTAssertNotNil(viewModel.trillionEasterEggMessage)
+        XCTAssertNil(viewModel.activeMilestone)
 
         defaults.set(
             NetWorthZone.aboveOneTrillion.rawValue,
@@ -1529,6 +1543,16 @@ final class GainsViewModelLifecycleRegressionTests: XCTestCase {
         await f.stock.configure(fail: true)
         await f.vm.refresh()
         XCTAssertEqual(f.vm.marketCloseStatusLabel, MarketStatusFormatter.asOfLiveLabel(date: observed))
+        f.settings.shareFormat = .text
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        XCTAssertTrue(f.vm.copyShareToPasteboard(pasteboard))
+        let shared = pasteboard.string(forType: .string) ?? ""
+        for summary in [shared, f.vm.menuBarTooltip, f.vm.menuBarAccessibilityValue] {
+            XCTAssertTrue(summary.contains(f.settings.selectedProfile.displayName), summary)
+            XCTAssertTrue(summary.localizedCaseInsensitiveContains("stale quotes"), summary)
+            XCTAssertTrue(summary.contains(MarketStatusFormatter.asOfLiveLabel(date: observed)), summary)
+        }
         let fridayOpen = date(11, 9, 30, month: 9)
         XCTAssertEqual(f.vm.marketStatusDetail, MarketStatusFormatter.nextOpenLabel(for: fridayOpen))
         let retained = f.vm.snapshot
@@ -1545,6 +1569,52 @@ final class GainsViewModelLifecycleRegressionTests: XCTestCase {
         XCTAssertTrue(flag.changed, "Current-clock changes must invalidate observed next-open text")
         XCTAssertEqual(f.vm.marketCloseStatusLabel, MarketStatusFormatter.asOfLiveLabel(date: observed))
         XCTAssertEqual(f.vm.marketStatusDetail, MarketStatusFormatter.nextOpenLabel(for: date(14, 9, 30, month: 9)))
+    }
+
+    func testChartFollowsQuoteDayThroughWeekendAndMissingMondayHistory() async {
+        let friday = date(11, 15, 59, month: 9)
+        let f = fixture(at: friday)
+        await f.vm.refresh()
+        XCTAssertEqual(f.vm.intradaySamples.map(\.timestamp), [friday])
+        f.clock.now = date(14, 8, 30, month: 9)
+        await f.vm.refresh()
+        XCTAssertEqual(f.vm.intradaySamples.map(\.timestamp), [friday])
+
+        f.clock.now = date(14, 10, 0, month: 9)
+        await f.stock.configure(fail: true)
+        await f.vm.refresh()
+        XCTAssertTrue(f.vm.hasStaleData)
+        XCTAssertEqual(f.vm.marketStatusLabel, MarketStatusFormatter.asOfCloseLabel(closeDate: date(11, 16, month: 9)))
+        XCTAssertEqual(f.vm.intradaySamples.map(\.timestamp), [friday])
+
+        f.clock.now = date(14, 16, 1, month: 9)
+        await f.stock.configure()
+        await f.vm.refresh()
+        XCTAssertFalse(f.vm.hasStaleData)
+        XCTAssertTrue(f.vm.intradaySamples.isEmpty, "Friday's chart must not be displayed beside Monday's closing prices")
+        f.vm.syncIntradaySamplesFromStore()
+        XCTAssertTrue(f.vm.intradaySamples.isEmpty)
+        XCTAssertEqual(IntradayGainSampleStore(defaults: f.defaults).loadSamples(for: "musk").map(\.timestamp), [friday])
+    }
+
+    func testOpeningRefreshDoesNotRelabelThePreOpenQuoteAsLive() async {
+        let f = fixture(at: date(14, 9, 25, month: 9))
+        f.vm.start()
+        await settle { f.vm.snapshot != nil }
+        await settle { await f.sleeper.intervals.count == 1 }
+        XCTAssertFalse(f.vm.hasStaleData)
+        await f.stock.configure(price: 109, gated: true)
+        f.clock.now = date(14, 9, 30, month: 9)
+        await f.sleeper.wake(1)
+        await settle { await f.stock.calls == 2 }
+        XCTAssertTrue(f.vm.hasStaleData)
+        XCTAssertEqual(f.vm.marketStatusLabel, MarketStatusFormatter.asOfCloseLabel(closeDate: date(11, 16, month: 9)))
+        await f.stock.release(2)
+        await settle { f.vm.snapshot?.combinedPaperGain == 9 }
+        XCTAssertFalse(f.vm.hasStaleData)
+        XCTAssertEqual(f.vm.marketStatusLabel, "Market open")
+        f.vm.stop()
+        await f.sleeper.wake(2, cancelled: true)
     }
 
     func testPartialClosingQuoteUsesTrueObservedStatus() async {
@@ -1756,6 +1826,26 @@ final class GainsViewModelLifecycleRegressionTests: XCTestCase {
         XCTAssertTrue(f.vm.hasStaleData)
         XCTAssertEqual(f.vm.snapshot?.combinedPaperGain, 7)
         XCTAssertEqual(f.vm.snapshot?.lastUpdated, observed)
+    }
+
+    func testEditingHoldingsCannotTriggerAnAlertForAnUnchangedPrice() async {
+        let f = fixture(thresholds: ["gain-10b"])
+        await f.stock.configure(price: 109e9, previous: 100e9)
+        await f.vm.refresh()
+        f.settings.setShareCount(2, for: "TSLA")
+        f.vm.holdingsDidChange()
+        await f.vm.refresh()
+        XCTAssertEqual(f.vm.snapshot?.combinedPaperGain, 18e9)
+        XCTAssertEqual(f.vm.enabledNotificationThresholdIDs, ["gain-10b"])
+        await f.stock.configure(price: 104e9)
+        await f.vm.refresh()
+        await f.stock.configure(price: 106e9)
+        await f.vm.refresh()
+        await settle { await f.notifications.requests.count > 0 }
+        let requests = await f.notifications.requests
+        XCTAssertEqual(requests.count, 1)
+        XCTAssertTrue(requests.first?.content.body.contains(CurrencyFormatter.formatCurrency(12e9)) == true)
+        await f.notifications.release(1)
     }
 
     func testRestartStormBoundsCancellationUnawareQuoteAndSECRequests() async {

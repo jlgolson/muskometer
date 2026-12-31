@@ -3,6 +3,7 @@ import SwiftUI
 struct StockRowView: View {
     let holding: HoldingGain
     var possessiveName = "Elon's"
+    var showsLiveQuote = true
     var animateValues = false
 
     var body: some View {
@@ -34,7 +35,8 @@ struct StockRowView: View {
             metricRow(label: "\(possessiveName) Stake", value: CurrencyFormatter.formatMarketValue(holding.marketValue))
 
             HStack {
-                Text(GainSummaryFormatter.todaysGainLossLabel(for: holding.paperGain))
+                Text(showsLiveQuote ? GainSummaryFormatter.todaysGainLossLabel(for: holding.paperGain)
+                                    : GainSummaryFormatter.paperChangeLabel(for: holding.paperGain))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()

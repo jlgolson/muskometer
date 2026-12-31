@@ -8,6 +8,7 @@ struct DailyRecordsCardView: View {
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
+        formatter.timeZone = EasternTimeZone.americaNewYork
         formatter.dateStyle = .medium
         formatter.timeStyle = .none
         return formatter

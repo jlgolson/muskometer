@@ -149,6 +149,50 @@ enum WidgetBridge {
     /// Match `IntradayGainSampleStore.maxSampleCount` — never downsample below the menu bar.
     static let maxSparklineSamples = 400
 
+    private struct SavedSnapshot: Codable {
+        let personID: String
+        let ownershipBasis: Int
+        let holdings: [WidgetHoldingSpec]
+        let snapshot: WidgetSnapshotPayload
+    }
+
+    /// A standalone widget has no app catalog to fall back to. Keep one total
+    /// and its breakdown per person in the extension sandbox, never a chart.
+    /// Serialize updates because multiple sizes can finish out of order.
+    @MainActor
+    static func standaloneSnapshot(
+        for person: WidgetPersonPayload,
+        refreshed: WidgetSnapshotPayload?,
+        crossedSession: Bool = false,
+        defaults: UserDefaults = .standard
+    ) -> WidgetSnapshotPayload? {
+        // A quote can succeed just before the chart request crosses the
+        // open or close. Show that observation without caching it as final.
+        if crossedSession, let refreshed { return refreshed }
+        guard person.ownershipBasis == HoldingsFeed.currentVersion,
+              let profile = TrackedPersonProfile.registry.first(where: { $0.id == person.personID }),
+              profile.holdingSpecs.map(\.symbol) == person.holdings.map(\.symbol) else { return refreshed }
+        let key = "widgetSnapshot.\(profile.id)"
+        if let data = defaults.data(forKey: key),
+           let saved = try? JSONDecoder().decode(SavedSnapshot.self, from: data),
+           saved.personID == profile.id, saved.ownershipBasis == HoldingsFeed.currentVersion {
+            guard let refreshed else {
+                guard saved.holdings == person.holdings,
+                      saved.snapshot.lines.map(\.symbol) == person.holdings.map(\.symbol) else { return nil }
+                return saved.snapshot
+            }
+            // A delayed request using old counts must not evict newer data.
+            if saved.snapshot.lastUpdated > refreshed.lastUpdated { return refreshed }
+        }
+        guard let refreshed, refreshed.lines.map(\.symbol) == person.holdings.map(\.symbol) else { return nil }
+        let saved = SavedSnapshot(personID: profile.id, ownershipBasis: HoldingsFeed.currentVersion,
+                                  holdings: person.holdings, snapshot: refreshed)
+        if let data = try? JSONEncoder().encode(saved) {
+            defaults.set(data, forKey: key)
+        }
+        return refreshed
+    }
+
     static func loadCatalog(group: AppGroup? = AppGroup.shared) -> WidgetCatalog {
         guard let group else { return .empty }
         let decoder = JSONDecoder()

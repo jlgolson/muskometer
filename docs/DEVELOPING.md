@@ -38,6 +38,12 @@ Run the full check suite **locally** before opening or merging a PR (not on GitH
 scripts/verify.sh
 ```
 
+If `xcode-select -p` points to the standalone Command Line Tools, select the full Xcode installation for just this run.
+
+```bash
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer scripts/verify.sh
+```
+
 This runs:
 
 1. **Debug build / typecheck** — `xcodebuild` (needed for Sparkle SPM)
@@ -70,7 +76,7 @@ xcodebuild test \
 Tests live in `MuskometerTests/`:
 
 - `MuskometerTests.swift`: shared baseline formatters, quote/parity math, sample storage, and helpers.
-- `OwnershipSyncTests.swift`: dated Form 4 reconstruction, SEC transport fixtures, exact numeric parsing, and companyfacts deduplication. XML anchors load from `Fixtures/Ownership/` relative to the test source.
+- `OwnershipSyncTests.swift` covers dated Form 4 reconstruction, SEC transport fixtures, exact numeric parsing and companyfacts deduplication. XML anchors load from `Fixtures/Ownership/` relative to the test source. The in-memory fixtures skip the delay between requests. A dedicated test checks the default 120 ms pacing against two local responses.
 - `NotificationServicesTests.swift`: controlled delivery suspension, crossing/rearm/retry, bounded polling workers, and durable day-close acknowledgment.
 - `InterfaceAndCalendarTests.swift`: real hosted popover constraints, mock login-service status, holidays, and early closes.
 - `RefreshLifecycleTests.swift`: controlled services/clock/sleeper for refresh ordering, closing recovery, stale timestamps, bounded requests, and stop/deallocation.

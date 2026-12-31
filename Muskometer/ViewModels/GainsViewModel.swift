@@ -537,6 +537,9 @@ final class GainsViewModel {
     /// Historical gain samples have no per-symbol prices to recalculate from.
     func holdingsDidChange() {
         let personID = settings.selectedPersonID
+        gainThresholdNotificationService.resetObservationBaselines(for: personID)
+        activeMilestone = nil
+        trillionEasterEggMessage = nil
         intradayGainSampleStore.clear(for: personID)
         intradaySamples = []
         if let previous = snapshot {
@@ -584,10 +587,11 @@ final class GainsViewModel {
 
     var menuBarAccessibilityValue: String {
         let name = settings.selectedProfile.displayName
-        guard let snapshot else { return isLoading ? "\(name), loading" : "\(name), quotes unavailable" }
+        guard snapshot != nil else { return isLoading ? "\(name), loading" : "\(name), quotes unavailable" }
         var value = "\(name), \(settings.menuBarDisplayMode.label), \(menuBarTitle)"
         if hasStaleData {
-            value += ", stale quotes, updated \(snapshot.lastUpdated.formatted(date: .abbreviated, time: .shortened))"
+            value += ", stale quotes"
+            if let timestamp = quoteAsOfLabel { value += ", \(timestamp)" }
         }
         return value
     }
@@ -621,18 +625,19 @@ final class GainsViewModel {
         let showsLoadingIndicator: Bool
     }
 
+    private var quoteAsOfLabel: String? {
+        guard let snapshot else { return nil }
+        return MarketStatusFormatter.quoteAsOfLabel(for: snapshot, marketHours: marketHours)
+    }
+
     var marketCloseStatusLabel: String? {
-        guard let snapshot, snapshot.tradingSession == .closed else { return nil }
-        if hasStaleData || marketHours.isQuotable(at: snapshot.lastUpdated) {
-            return MarketStatusFormatter.asOfLiveLabel(date: snapshot.lastUpdated)
-        }
-        return MarketStatusFormatter.asOfCloseLabel(for: snapshot.lastUpdated, marketHours: marketHours)
+        snapshot?.tradingSession == .closed ? quoteAsOfLabel : nil
     }
 
     var marketStatusLabel: String? {
         guard let snapshot else { return nil }
-        if snapshot.tradingSession == .closed {
-            return marketCloseStatusLabel ?? MarketStatusFormatter.sessionStatusLabel(for: .closed)
+        if hasStaleData || snapshot.tradingSession == .closed {
+            return quoteAsOfLabel ?? MarketStatusFormatter.sessionStatusLabel(for: snapshot.tradingSession)
         }
         return MarketStatusFormatter.sessionStatusLabel(for: snapshot.tradingSession)
     }
@@ -648,7 +653,8 @@ final class GainsViewModel {
             return isLoading ? "Muskometer — loading…" : "Muskometer"
         }
 
-        var lines = ["Muskometer", "⌥-click to cycle display · \(settings.menuBarDisplayMode.label)"]
+        var lines = ["Muskometer — \(settings.selectedProfile.displayName)",
+                     "⌥-click to cycle display · \(settings.menuBarDisplayMode.label)"]
         if settings.menuBarDisplayMode == .totalWorth {
             lines.append("Total worth: \(CurrencyFormatter.formatMarketValue(snapshot.combinedMarketValue))")
         }
@@ -657,14 +663,11 @@ final class GainsViewModel {
             let percent = CurrencyFormatter.formatPercent(holding.percentChange)
             lines.append("\(holding.symbol): \(gain) (\(percent))")
         }
-        lines.append("Combined: \(CurrencyFormatter.formatCurrency(snapshot.combinedPaperGain))")
-        lines.append("Updated \(snapshot.lastUpdated.formatted(date: .abbreviated, time: .shortened))")
-        if hasStaleData {
-            lines.append("Stale — last good quotes; open Muskometer and Refresh")
+        if snapshot.holdings.count > 1 {
+            lines.append("Combined: \(CurrencyFormatter.formatCurrency(snapshot.combinedPaperGain))")
         }
-        if let closeLabel = marketCloseStatusLabel {
-            lines.append(closeLabel)
-        }
+        if hasStaleData { lines.append("Stale quotes. Refresh in Muskometer to retry.") }
+        if let timestamp = quoteAsOfLabel { lines.append(timestamp) }
         if let detail = marketStatusDetail {
             lines.append(detail)
         }
@@ -687,6 +690,7 @@ final class GainsViewModel {
             format: settings.shareFormat,
             intradaySamples: intradaySamples,
             parity: parity,
+            isStale: hasStaleData,
             pasteboard: pasteboard
         )
     }
@@ -701,7 +705,8 @@ final class GainsViewModel {
             profile: settings.selectedProfile,
             format: settings.shareFormat,
             intradaySamples: intradaySamples,
-            parity: parity
+            parity: parity,
+            isStale: hasStaleData
         )
         return ShareSheetPresenter.present(items: items)
     }
@@ -724,7 +729,7 @@ final class GainsViewModel {
         notificationAuthorizationMessage = nil
         enabledNotificationThresholdIDs = gainThresholdNotificationService.enabledThresholdIDs(for: personID)
         intradayGainSampleStore.reloadFromDefaults(for: personID)
-        intradaySamples = intradayGainSampleStore.loadSamples(for: personID)
+        syncIntradaySamplesFromStore()
         gainThresholdNotificationService.resetRuntimeState(for: personID)
         dailyRecordTracker.resetRuntimeState(for: personID)
         activeMilestone = nil
@@ -739,7 +744,14 @@ final class GainsViewModel {
         } else {
             ids.remove(thresholdID)
         }
-        gainThresholdNotificationService.setEnabledThresholdIDs(ids, for: settings.selectedPersonID)
+        let now = dateProvider()
+        var baseline: (paperGain: Double, date: Date)?
+        if enabled, let snapshot, !hasStaleData, snapshot.isQuotable,
+           marketHours.isQuotable(at: now), marketHours.isQuotable(at: snapshot.lastUpdated),
+           marketHours.quoteDay(at: now)?.contains(snapshot.lastUpdated) == true {
+            baseline = (snapshot.combinedPaperGain, snapshot.lastUpdated)
+        }
+        gainThresholdNotificationService.setEnabledThresholdIDs(ids, for: settings.selectedPersonID, baseline: baseline)
         enabledNotificationThresholdIDs = ids
         if enabled || ids.isEmpty && !settings.notifyDayCloseSummary {
             refreshNotificationAuthorizationMessageIfNeeded()
@@ -793,25 +805,22 @@ final class GainsViewModel {
             combinedPaperGain: snapshot.combinedPaperGain,
             at: snapshot.lastUpdated
         )
-        intradaySamples = intradayGainSampleStore.loadSamples(for: personID)
+        syncIntradaySamplesFromStore()
 
-        if let event = netWorthMilestoneTracker.update(
+        let previousZone = activeMilestone == nil ? nil : netWorthMilestoneTracker.currentZone(for: personID)
+        let event = netWorthMilestoneTracker.update(
             netWorth: snapshot.combinedMarketValue,
             personID: personID,
             at: snapshot.lastUpdated
-        ) {
-            switch event {
-            case .celebration(let milestone):
-                activeMilestone = milestone
-                trillionEasterEggMessage = nil
-            case .fellBelowTrillion(let message):
-                trillionEasterEggMessage = message
-            }
-        }
-
+        )
         let zone = netWorthMilestoneTracker.currentZone(for: personID)
-        if zone == .aboveOneTrillion || zone == .aboveTwoTrillion {
-            trillionEasterEggMessage = nil
+        // A background crossing may be reversed before the popover is opened.
+        if previousZone != zone { activeMilestone = nil }
+        if zone != .belowOneTrillion { trillionEasterEggMessage = nil }
+        switch event {
+        case .celebration(let milestone): activeMilestone = milestone
+        case .fellBelowTrillion(let message): trillionEasterEggMessage = message
+        case nil: break
         }
 
         publishWidgetBridge()
@@ -866,6 +875,13 @@ final class GainsViewModel {
             personID: settings.selectedPersonID, possessiveName: settings.selectedProfile.possessiveName,
             at: now, isQuotable: false)
         if let previous = snapshot {
+            // The timer can enter a new session before the opening request
+            // completes. Keep yesterday's figures visibly stale until it does.
+            if let day = marketHours.quoteDay(at: now),
+               let observed = marketHours.quoteDate(at: previous.lastUpdated),
+               !day.contains(observed) {
+                hasStaleData = true
+            }
             snapshot = GainsSnapshot(holdings: previous.holdings, lastUpdated: previous.lastUpdated,
                                      tradingSession: marketHours.currentSession(at: now))
         }
@@ -910,14 +926,19 @@ final class GainsViewModel {
 
     private func reloadPersonScopedDisplayState(for personID: String) {
         intradayGainSampleStore.reloadFromDefaults(for: personID)
-        intradaySamples = intradayGainSampleStore.loadSamples(for: personID)
+        syncIntradaySamplesFromStore()
     }
 
-    /// Reloads display samples from the store for the selected person.
-    /// Retains the last completed RTH session overnight; new-day clear happens on the first RTH append.
+    /// Keep a prior close's chart overnight, but never scrub it against another
+    /// session's prices if the new history request fails or finishes late.
     func syncIntradaySamplesFromStore() {
-        let personID = settings.selectedPersonID
-        intradaySamples = intradayGainSampleStore.loadSamples(for: personID)
+        let stored = intradayGainSampleStore.loadSamples(for: settings.selectedPersonID)
+        let reference = snapshot?.lastUpdated ?? dateProvider()
+        guard !stored.isEmpty, let day = marketHours.quoteDay(at: reference) else {
+            intradaySamples = stored
+            return
+        }
+        intradaySamples = stored.filter { day.contains($0.timestamp) }
     }
 
     /// Hydrates today's sparkline from Yahoo 5m day-chart closes.

@@ -17,14 +17,22 @@ final class SECHoldingsSyncService: HoldingsSyncServiceProtocol, @unchecked Send
     private let profile: TrackedPersonProfile
     private let expectedSymbols: Set<String>
     private let session: URLSession
+    private let sleepUntil: @Sendable (ContinuousClock.Instant) async throws -> Void
     private var userAgent: String {
         "Muskometer/\(AppVersion.short) (info@muskometer.org; https://muskometer.org)"
     }
 
-    init(profile: TrackedPersonProfile = .musk, session: URLSession = MuskometerNetworking.ephemeralSession) {
+    init(
+        profile: TrackedPersonProfile = .musk,
+        session: URLSession = MuskometerNetworking.ephemeralSession,
+        sleepUntil: @escaping @Sendable (ContinuousClock.Instant) async throws -> Void = {
+            try await ContinuousClock().sleep(until: $0)
+        }
+    ) {
         self.profile = profile
         self.expectedSymbols = profile.expectedSymbols
         self.session = session
+        self.sleepUntil = sleepUntil
     }
 
     /// Whether an EDGAR form type is a Form 4, including amendments (`4/A`).
@@ -141,7 +149,7 @@ final class SECHoldingsSyncService: HoldingsSyncServiceProtocol, @unchecked Send
     }
 
     private func fetchData(from url: URL, pacing: SECRequestPacing) async throws -> Data {
-        try await pacing.wait()
+        try await pacing.wait(sleepUntil: sleepUntil)
         try Task.checkCancellation()
         var request = URLRequest(url: url)
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
@@ -168,11 +176,10 @@ final class SECHoldingsSyncService: HoldingsSyncServiceProtocol, @unchecked Send
 
 private actor SECRequestPacing {
     private var lastRequest: ContinuousClock.Instant?
-    func wait() async throws {
-        let clock = ContinuousClock()
-        if let lastRequest { try await clock.sleep(until: lastRequest.advanced(by: .milliseconds(120))) }
+    func wait(sleepUntil: @Sendable (ContinuousClock.Instant) async throws -> Void) async throws {
+        if let lastRequest { try await sleepUntil(lastRequest.advanced(by: .milliseconds(120))) }
         try Task.checkCancellation()
-        lastRequest = clock.now
+        lastRequest = ContinuousClock.now
     }
 }
 

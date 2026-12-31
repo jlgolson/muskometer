@@ -6,6 +6,20 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-31
+
+### Changed
+
+- Shared images and text now name the person, show when the prices were observed and flag stale quotes. Single-stock text summaries show the gain or loss once.
+- Standalone Desktop widgets keep the last successful total for each person and show it with a stale warning if a refresh fails. A change in holdings invalidates that fallback.
+
+### Fixed
+
+- Quotes and charts stay on the same trading day across the close, holidays and weekends. A missed closing refresh keeps the time of the last observation. Intraday records use the Eastern trading date.
+- Alerts use the current regular-session gain when enabled. Editing share counts no longer creates a price crossing, and two people's alerts for the same threshold can coexist.
+- Milestone celebrations clear if the value drops back into a lower bracket before you open the popover.
+- Holdings fields reject misplaced commas that could silently change a share count.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added

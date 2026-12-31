@@ -78,11 +78,39 @@ final class GainThresholdNotificationService {
         return Set(stored)
     }
 
-    func setEnabledThresholdIDs(_ ids: Set<String>, for personID: String) {
-        let removed = enabledThresholdIDs(for: personID).subtracting(ids)
+    /// The caller may supply the latest fresh regular-session quote. Enabling a
+    /// preset establishes a starting point, never a crossing in its own right.
+    func setEnabledThresholdIDs(
+        _ ids: Set<String>, for personID: String,
+        baseline: (paperGain: Double, date: Date)? = nil
+    ) {
+        let previous = enabledThresholdIDs(for: personID)
         defaults.set(Array(ids).sorted(), forKey: Self.enabledThresholdsKey(personID))
-        for thresholdID in removed {
+        for thresholdID in previous.subtracting(ids) {
             retireDisabledClaim(personID: personID, thresholdID: thresholdID)
+            // Forget the pre-disable price, but keep an unconfirmed crossing
+            // retryable. Existing installations can still restore saved baselines.
+            let key = Self.stateKey(personID: personID, thresholdID: thresholdID)
+            let old = stateByKey[key] ?? loadState(forKey: key)
+            if !old.retryPending {
+                stateByKey.removeValue(forKey: key)
+                defaults.removeObject(forKey: Self.persistedStateKey(key))
+            }
+        }
+        guard let baseline, baseline.paperGain.isFinite else { return }
+        let dayKey = calendar.dayKey(for: baseline.date)
+        for id in ids.subtracting(previous) {
+            guard let threshold = GainNotificationThreshold.preset(id: id) else { continue }
+            let key = Self.stateKey(personID: personID, thresholdID: id)
+            let old = stateByKey[key] ?? loadState(forKey: key)
+            if let previousDay = old.tradingDayKey, previousDay > dayKey { continue }
+            let past = isPastThreshold(threshold: threshold, paperGain: baseline.paperGain)
+            // An unconfirmed same-day crossing still merits a retry if the
+            // latest quote is on the same side of the threshold.
+            if old.retryPending, old.tradingDayKey == dayKey, past { continue }
+            let state = ThresholdState(armed: !past, lastGain: baseline.paperGain, tradingDayKey: dayKey)
+            stateByKey[key] = state
+            saveState(state, forKey: key)
         }
     }
 
@@ -111,6 +139,13 @@ final class GainThresholdNotificationService {
             pendingDeliveries.removeValue(forKey: key)
             deliveryTasks[key]?.cancel()
         }
+    }
+
+    /// A change in share counts invalidates crossings based on the old holdings.
+    /// Keep the user's presets and let the first new quote establish a baseline.
+    func resetObservationBaselines(for personID: String) {
+        resetRuntimeState(for: personID)
+        Self.clearPersistedObservations(for: personID, defaults: defaults)
     }
 
     /// Records all observations now and coalesces background delivery by preset.
@@ -156,7 +191,7 @@ final class GainThresholdNotificationService {
             if !isEnabled(claim) {
                 retireDisabledClaim(personID: claim.personID, thresholdID: claim.event.threshold.id)
             } else if !Task.isCancelled, isCurrent(claim) {
-                let delivered = await deliverNotification(event: claim.event, possessiveName: pending.possessiveName)
+                let delivered = await deliverNotification(for: claim, possessiveName: pending.possessiveName)
                 finish(claim, delivered: delivered && !Task.isCancelled)
             } else {
                 finish(claim, delivered: false)
@@ -188,7 +223,7 @@ final class GainThresholdNotificationService {
                 finish(claim, delivered: false)
                 continue
             }
-            let delivered = await deliverNotification(event: claim.event, possessiveName: possessiveName)
+            let delivered = await deliverNotification(for: claim, possessiveName: possessiveName)
             guard stateByKey[claim.stateKey]?.lifecycleID == claim.lifecycleID else { continue }
             let confirmed = delivered && !Task.isCancelled
             finish(claim, delivered: confirmed)
@@ -307,7 +342,8 @@ final class GainThresholdNotificationService {
     }
 
     @discardableResult
-    private func deliverNotification(event: CrossingEvent, possessiveName: String) async -> Bool {
+    private func deliverNotification(for claim: DeliveryClaim, possessiveName: String) async -> Bool {
+        let event = claim.event
         let content = UNMutableNotificationContent()
         // Illustrative paper P&L for a public figure — treated as market “news,” not private finance.
         if event.threshold.isGainThreshold {
@@ -325,7 +361,7 @@ final class GainThresholdNotificationService {
 
         // Deterministic ID so retries replace rather than stack Notification Center entries.
         let request = UNNotificationRequest(
-            identifier: "gain-threshold-\(event.threshold.id)-\(event.tradingDayKey)",
+            identifier: "gain-threshold-\(claim.personID)-\(event.threshold.id)-\(event.tradingDayKey)",
             content: content,
             trigger: nil
         )
@@ -352,6 +388,10 @@ final class GainThresholdNotificationService {
 
     nonisolated static func resetPersistedState(for personID: String, defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: "gainNotificationEnabledThresholds_\(personID)")
+        clearPersistedObservations(for: personID, defaults: defaults)
+    }
+
+    private nonisolated static func clearPersistedObservations(for personID: String, defaults: UserDefaults) {
         for threshold in GainNotificationThreshold.presets {
             let stateKey = "\(personID)-\(threshold.id)"
             defaults.removeObject(forKey: "gainNotificationThresholdState_\(stateKey)")

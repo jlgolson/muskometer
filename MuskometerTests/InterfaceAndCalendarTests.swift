@@ -1122,6 +1122,26 @@ final class PopoverLayoutRegressionTests: XCTestCase {
     }
 
     @MainActor
+    func testClosedMarketPopoverUsesExtraHeightForFinalCard() async throws {
+        let vm = try await makeVisualModel(afterClose: true)
+        XCTAssertNotNil(vm.marketStatusDetail)
+        let height: CGFloat = 1200
+        let host = NSHostingView(rootView: PopoverContentView(viewModel: vm, availableHeight: height)
+            .background(Color(nsColor: .windowBackgroundColor)))
+        let window = makeWindow(host, size: CGSize(width: 360, height: 100), appearance: .darkAqua)
+        defer { window.close() }
+        await settle(host)
+        let fit = host.fittingSize
+        window.setContentSize(fit)
+        await settle(host)
+        print("LAYOUT after close available=\(height) fitting=\(fit)")
+        XCTAssertLessThan(fit.height, height, "The panel should hug its content")
+        XCTAssertTrue(scrollViews(in: host).isEmpty, "The full closed-session layout fits on this screen")
+        let price = CurrencyFormatter.formatPrice(try XCTUnwrap(vm.mergerParityPresentation).impliedTSLAPrice)
+        try await assertParityReachable(host, price: price, name: "after-close-tall")
+    }
+
+    @MainActor
     func testPopulatedPopoverFitsAvailableHeightAndRetainsScrolling() async throws {
         let vm = try await makeVisualModel()
         for height in [600.0, 700.0, 800.0, 900.0] {
@@ -1391,19 +1411,20 @@ final class PopoverLayoutRegressionTests: XCTestCase {
     }
 
     @MainActor
-    private func makeVisualModel() async throws -> GainsViewModel {
+    private func makeVisualModel(afterClose: Bool = false) async throws -> GainsViewModel {
         let defaults = UserDefaults(suiteName: "MuskometerTests-visual-\(UUID().uuidString)")!
         let settings = AppSettings(defaults: defaults, launchAtLoginManager: MockLaunchAtLoginManager())
-        let now = try XCTUnwrap(VisualChartFixture.observed.last?.timestamp)
+        let observed = try XCTUnwrap(VisualChartFixture.observed.last?.timestamp)
+        let now = afterClose ? observed.addingTimeInterval(4 * 3600) : observed
         settings.showMergerParityCard = true
         settings.lastHoldingsSyncDate = now
         settings.holdingsSyncSource = "SEC EDGAR · Form 4 · September 10, 2026 (controlled fixture)"
         let store = IntradayGainSampleStore(defaults: defaults, now: { now })
         let tracker = DailyRecordTracker(defaults: defaults)
-        _ = tracker.update(personID: "musk", paperGain: -109e9, at: now.addingTimeInterval(-2*86400), isQuotable: true)
-        _ = tracker.update(personID: "musk", paperGain: -109e9, at: now.addingTimeInterval(-2*86400 + 6*3600), isQuotable: false)
-        _ = tracker.update(personID: "musk", paperGain: 116.4e9, at: now.addingTimeInterval(-86400), isQuotable: true)
-        _ = tracker.update(personID: "musk", paperGain: 116.4e9, at: now.addingTimeInterval(-86400 + 6*3600), isQuotable: false)
+        _ = tracker.update(personID: "musk", paperGain: -109e9, at: observed.addingTimeInterval(-2*86400), isQuotable: true)
+        _ = tracker.update(personID: "musk", paperGain: -109e9, at: observed.addingTimeInterval(-2*86400 + 6*3600), isQuotable: false)
+        _ = tracker.update(personID: "musk", paperGain: 116.4e9, at: observed.addingTimeInterval(-86400), isQuotable: true)
+        _ = tracker.update(personID: "musk", paperGain: 116.4e9, at: observed.addingTimeInterval(-86400 + 6*3600), isQuotable: false)
         let vm = GainsViewModel(settings: settings, stockService: InterfaceProbeStock(),
             holdingsSyncServiceFactory: { _ in MockHoldingsSyncService(result: .failure(URLError(.cancelled))) },
             outstandingSyncServiceFactory: { MockIssuerOutstandingSyncService(result: [:]) },

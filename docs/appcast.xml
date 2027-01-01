@@ -3,12 +3,12 @@
     <channel>
         <title>Muskometer</title>
         <item>
-            <title>0.3.0</title>
-            <pubDate>Sat, 12 Dec 2026 17:20:22 -0500</pubDate>
-            <sparkle:version>33</sparkle:version>
-            <sparkle:shortVersionString>0.3.0</sparkle:shortVersionString>
+            <title>0.3.1</title>
+            <pubDate>Thu, 31 Dec 2026 19:00:05 -0500</pubDate>
+            <sparkle:version>34</sparkle:version>
+            <sparkle:shortVersionString>0.3.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/jlgolson/muskometer/releases/download/v0.3.0/Muskometer-0.3.0.zip" length="3308203" type="application/octet-stream" sparkle:edSignature="2IZIunfM635rgaIBPYX+25/OtsBKTszfg9yxCFGl+CO3oNgejkxpwET6yqIHRJmGX+tiBrIG7oxyYviW6nTkAw=="/>
+            <enclosure url="https://github.com/jlgolson/muskometer/releases/download/v0.3.1/Muskometer-0.3.1.zip" length="3336449" type="application/octet-stream" sparkle:edSignature="OPQYRnbeWtvCOAXRCO68vfvAJQJon+ntD7sRBI3zeDJuQMC+d0TWFDuhir6Yun0MXp/Xo6YStxpLAhapaDffCQ=="/>
         </item>
     </channel>
 </rss>

@@ -11,9 +11,9 @@ Static landing page for Muskometer, served from this `/docs` folder.
 | `screenshots/app-capture.png` | Popover capture (source for preview/OG composites) |
 | `screenshots/app-preview.png` | Landing page screenshot (menu bar + popover) |
 | `screenshots/og-image.png` | Open Graph / Twitter card image |
-| `screenshots/render-capture.html` | Faithful HTML mock of the 0.1.5 popover (source of `app-capture.png`) |
+| `screenshots/render-capture.html` | Historical mock, superseded by the native popover capture |
 | `screenshots/render-popover.html` | Menu-bar scene compositing `app-capture.png` → `app-preview.png` |
-| `screenshots/render-og.html` | Open Graph layout compositing `app-preview.png` → `og-image.png` |
+| `screenshots/render-og.html` | Open Graph layout compositing `app-capture.png` → `og-image.png` |
 | `CNAME` | Custom domain (`muskometer.org`) |
 
 ## Prerequisites
@@ -98,31 +98,20 @@ DNS propagation can take from a few minutes up to 48 hours.
 
 ## Regenerate screenshots
 
-PNGs are the shipped artifact. HTML under `screenshots/render-*.html` is the reviewable
-source for the **0.2.0** popover (person-picker tagline chevron, **Combined today** /
-**Today**, sparkline under Today, Copy + Share, **9:30** next-open, Elon-only market-cap
-**parity card**). Prefer a live AppKit capture for `app-capture.png` when available; otherwise
-regenerate from the HTML mock.
+The 0.3.1 images use a native 360 × 801 point macOS popover capture at 2× with December 31 closing quotes. The menu bar and social layouts are HTML composites. Capture only the app window. Keep desktop contents, account details and personal settings out of the images.
 
-From the repo root, with Google Chrome installed:
+1. Save a fresh native popover screenshot as `docs/screenshots/app-capture.png`. The hosted window and ScreenCaptureKit helper in `PopoverLayoutRegressionTests` can capture the app in isolation.
+2. Match the amount, time and image dimensions in `render-popover.html` to the capture. Check the alternative text, dimensions and cache version in `docs/index.html`.
+3. From the repository root, render both layouts locally with Chrome. The social card uses the app icon from the repository's asset catalog.
 
 ```bash
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 ROOT="$(pwd)"
-
-# 1. Popover mock → app-capture.png (skip if replacing with a live 0.2.0 capture)
-"$CHROME" --headless=new --hide-scrollbars --force-device-scale-factor=1 \
-  --window-size=360,980 \
-  --screenshot="$ROOT/docs/screenshots/app-capture.png" \
-  "file://$ROOT/docs/screenshots/render-capture.html"
-
-# 2. Menu-bar composite → app-preview.png (depends on step 1; 2× for retina)
 "$CHROME" --headless=new --hide-scrollbars --force-device-scale-factor=2 \
-  --window-size=920,1020 \
+  --window-size=480,908 \
   --screenshot="$ROOT/docs/screenshots/app-preview.png" \
   "file://$ROOT/docs/screenshots/render-popover.html"
 
-# 3. Open Graph card → og-image.png (depends on step 2; 2× for retina)
 "$CHROME" --headless=new --hide-scrollbars --force-device-scale-factor=2 \
   --window-size=1200,630 \
   --screenshot="$ROOT/docs/screenshots/og-image.png" \

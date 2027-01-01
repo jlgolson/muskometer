@@ -14,7 +14,7 @@ struct PopoverContentView: View {
     var availableHeight: CGFloat? = nil
 
     private var panelHeight: CGFloat {
-        min(900, availableHeight ?? max(1, (NSScreen.main?.visibleFrame.height ?? 932) - 32))
+        availableHeight ?? max(1, (NSScreen.main?.visibleFrame.height ?? 932) - 32)
     }
 
     var body: some View {

@@ -130,7 +130,7 @@ Per view model, quote, holdings sync, and summary work each have **two physical 
 
 ## Popover and login state
 
-The main popover stays 360 points wide and uses available screen height minus 32 points, capped at 900. Header and footer actions stay visible. The middle scrolls only when the content exceeds the available height. Embedded Settings stays within the same constraint (592 points wide, at most 650 high), with scrolling tab content and reachable footer controls. The actual hosted populated view is exercised at heights 600, 700, 800, and 900.
+The main popover stays 360 points wide and sizes itself to its content up to the visible screen height minus 32 points. Header and footer actions stay visible. The middle scrolls only when the content exceeds the available height. Embedded Settings stays within the same constraint (592 points wide, at most 650 high), with scrolling tab content and reachable footer controls. Hosted layout tests cover 600, 700, 800 and 900 points, plus a tall display after close with the next opening time, records and parity card visible.
 
 Launch-at-login reconciliation distinguishes not registered, enabled, awaiting approval, and unavailable. `SMAppService.mainApp`’s `.notFound` is treated as not registered (registerable off), including after Login Items deletion—not as a hard install failure. A desired item awaiting approval remains registered without another registration attempt; approval can then become enabled. Explicit disable unregisters a pending/enabled item. Errors remain visible, and the older Boolean protocol adapter remains compatible. Tests use mocks without changing system login items.
 

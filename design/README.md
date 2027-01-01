@@ -2,6 +2,8 @@
 
 Shipping assets live in `Muskometer/Assets.xcassets/AppIcon.appiconset/` as **full-bleed PNG** squares (system applies the squircle and Liquid Glass edge treatment on macOS 26).
 
+The Glass M artwork is in `icon_512x512@2x.png` at 1024 × 1024 pixels. Use this master for smaller exports. The menu bar uses a separate system symbol.
+
 ## Icon Composer (recommended next step)
 
 Muskometer targets **macOS 26**. For a layered Liquid Glass app icon (Default / Dark / Clear / Tinted):

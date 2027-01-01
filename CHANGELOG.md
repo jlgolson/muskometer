@@ -6,6 +6,10 @@ Format loosely follows [Keep a Changelog](https://keepachangelog.com/). Versioni
 
 ## [Unreleased]
 
+### Changed
+
+- Muskometer has a new Glass M app icon with a bright green chart and a red downswing.
+
 ## [0.3.1] - 2026-12-31
 
 ### Changed
